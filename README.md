@@ -1,5 +1,42 @@
 # Pirate Cinema
 
+<!-- DOWNLOAD_CENTER_START -->
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg">
+  <img src="assets/readme/banner.svg" alt="Pirate Cinema — local-first streaming for Desktop and Android" width="1200">
+</picture>
+
+## Download / Скачать
+
+Stable builds only · Только стабильные сборки. Versions are independent / Версии независимы.
+
+### Desktop Edition
+
+**v0.9.1** · 2026-11-21
+
+[<img src="assets/readme/download/desktop/generated-b8ee0487646ce078.svg" alt="Download Windows · x64 · Installer · EXE · 50.5 MiB · v0.9.1" width="360">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-Setup-0.9.1-win-x64.exe) [<img src="assets/readme/download/desktop/generated-0622a689677dd89e.svg" alt="Download Linux · x64 · Portable · APPIMAGE · 13.9 MiB · v0.9.1" width="360">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-0.9.1-x86_64.AppImage)
+
+[All releases / Все релизы](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source / Код](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1)
+
+### Android Edition
+
+**v0.6.2** · 2026-10-31
+
+[<img src="assets/readme/download/android/generated-95370c2e17c7cbd1.svg" alt="Download Android · ARM64 + ARMv7 · Application · APK · 78.5 MiB · v0.6.2" width="360">](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.2/Pirate-Cinema-Android-0.6.2-arm32-arm64.apk)
+
+[All releases / Все релизы](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source / Код](https://github.com/cyberboy1999/pirate-cinema-android) · [Changelog](https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2)
+
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/readme/statistics-mobile.svg">
+  <img src="assets/readme/statistics.svg" alt="Stable release dates, build downloads and architectures" width="780">
+</picture>
+
+Downloads count installable assets in the current stable release only, not all-time downloads.
+Скачивания указаны для установочных файлов текущего стабильного релиза, не за всё время.
+
+[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)
+<!-- DOWNLOAD_CENTER_END -->
+
 **Русский** · [English](#english)
 
 ![Главный экран Pirate Cinema](docs/images/pirate-cinema-home.png)
@@ -19,7 +56,7 @@ Windows-установщик включает FFmpeg и Visual C++ Runtime. Torr
 | Cinemeta, TVmaze, Wikidata и Wikipedia | общедоступные метаданные и постеры; история им не передаётся |
 | Jackett/Prowlarr Torznab | необязательный дополнительный поиск раздач |
 
-В репозитории также находится экспериментальный Android-клиент на Dioxus Mobile. Он не входит в настольный релиз и пока использует отдельно установленный mpv-android.
+Актуальная Android-версия выпускается в отдельном репозитории [Pirate Cinema Android](https://github.com/cyberboy1999/pirate-cinema-android). Находящийся здесь экспериментальный клиент Dioxus Mobile — отдельный старый прототип, он не входит в настольный релиз.
 
 ## Возможности
 
@@ -134,7 +171,7 @@ Pirate Cinema is a local-first media application built with Rust and Dioxus. The
 | Cinemeta, TVmaze, Wikidata, and Wikipedia | public metadata and posters; viewing history is never sent |
 | Jackett/Prowlarr Torznab | optional additional torrent search |
 
-The repository also contains an experimental Dioxus Mobile Android client. It is not part of the desktop release and currently requires a separately installed mpv-android application.
+The current Android edition is maintained in the separate [Pirate Cinema Android](https://github.com/cyberboy1999/pirate-cinema-android) repository. The experimental Dioxus Mobile client in this repository is an older, separate prototype and is not included in the desktop release.
 
 ### Features
 

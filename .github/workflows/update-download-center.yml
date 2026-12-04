@@ -1,0 +1,71 @@
+name: Update Download Center
+
+on:
+  release:
+    types: [published, edited, deleted, unpublished]
+  workflow_run:
+    workflows: [Build Pirate Cinema release]
+    types: [completed]
+  repository_dispatch:
+    types: [android-release-updated]
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+  pull_request:
+    paths:
+      - scripts/generate_download_center.py
+      - tests/test_download_center.py
+      - assets/readme/**
+      - .github/workflows/update-download-center.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: download-center-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s tests -p test_download_center.py -v
+
+  update:
+    needs: test
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Refresh independent stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/generate_download_center.py
+      - name: Commit only changed generated files
+        run: |
+          git add README.md assets/readme/banner.svg assets/readme/banner-mobile.svg assets/readme/statistics.svg assets/readme/statistics-mobile.svg assets/readme/download assets/readme/release-data.json
+          if git diff --cached --quiet; then
+            echo 'Download Center is already current.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'docs: refresh stable downloads [skip ci]'
+          git push origin HEAD
