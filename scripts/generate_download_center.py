@@ -189,7 +189,7 @@ def card(asset, release):
 
 
 def banner(data, mobile=False):
-    width, height = (600, 260) if mobile else (1200, 250)
+    width, height = (600, 300) if mobile else (1200, 300)
     logo = (ROOT / 'assets/readme/icons/brand.svg').read_text(encoding='utf-8')
     paths = re.search(r'<path[^>]+/>', logo).group()
     body = f'<g transform="translate({width-205} 34) scale(.34)" fill="{THEME["accent"]}" opacity=".8">{paths}</g>'
@@ -197,14 +197,18 @@ def banner(data, mobile=False):
     body += text(40, 133, 'Your library. Your screen.', 23 if mobile else 30)
     body += text(40, 171, 'Local-first streaming. Built with Rust.', 18 if mobile else 22, 'muted')
     body += text(40, 224 if mobile else 216, 'Windows  ·  Linux  ·  Android', 17, 'muted')
+    for i, edition in enumerate(REPOS):
+        release = data.get(edition, {}).get('release')
+        label = f"{edition.title()} {release['tag'] if release else 'Releases'}"
+        x = (24 if mobile else 40) if i == 0 else (244 if mobile else 480)
+        body += text(x, 275, clipped(label, 20), 21 if mobile else 24, 'accent', 600)
     return svg(width, height, 'Pirate Cinema — Desktop and Android', body)
 
 
-def version_button(edition, release):
-    label = f"{edition.title()}  {release['tag'] if release else 'All releases'}"
-    body = text(22, 36, clipped(label, 30), 21, 'accent', 600)
-    body += f'<path d="M316 23h10v10m-13 3 13-13" fill="none" stroke="{THEME["accent"]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
-    return svg(350, 58, label, body)
+def banner_slice(image, offset, width, total):
+    # One continuous scene, independently linked as adjacent README images.
+    return image.replace(f'width="{total}" height="300" viewBox="0 0 {total} 300"',
+                         f'width="{width}" height="300" viewBox="{offset} 0 {width} 300"', 1)
 
 
 def md_text(value):
@@ -213,15 +217,24 @@ def md_text(value):
 
 def make_files(data):
     files = {'banner.svg': banner(data), 'banner-mobile.svg': banner(data, True)}
-    block = [START, '<picture>', '  <source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg">', '  <img src="assets/readme/banner.svg" alt="Pirate Cinema — local-first streaming for Desktop and Android" width="1200">', '</picture>', '']
-    versions, links, details = [], [], []
+    pieces = []
+    for name, percent, offset in [('desktop', 38, 0), ('android', 30, 38), ('art', 32, 68)]:
+        for mobile, total in [(False, 1200), (True, 600)]:
+            suffix = '-mobile' if mobile else ''
+            files[f'banner-{name}{suffix}.svg'] = banner_slice(files[f'banner{suffix}.svg'], total*offset//100, total*percent//100, total)
+        release = data.get(name, {}).get('release')
+        alt = f"Pirate Cinema — {name.title()} {release['tag'] if release else 'Releases'}" if name in REPOS else 'Pirate Cinema ship mark'
+        piece = f'<picture><source media="(max-width: 600px)" srcset="assets/readme/banner-{name}-mobile.svg"><img src="assets/readme/banner-{name}.svg" alt="{escaped(alt)}" width="{percent}%"></picture>'
+        if name in REPOS:
+            target = release['url'] if release else f'https://github.com/{REPOS[name]}/releases'
+            piece = f'<a href="{escaped(target)}">{piece}</a>'
+        pieces.append(piece)
+    block = [START, '<p align="center">' + ''.join(pieces) + '</p>', '']
+    links, details = [], []
     for edition, repo in REPOS.items():
         release = data.get(edition, {}).get('release')
-        version_path = f'version-{edition}.svg'
-        files[version_path] = version_button(edition, release)
         url = f'https://github.com/{repo}'
         change = release['url'] if release else f'{url}/releases'
-        versions += [f'[<img src="assets/readme/{version_path}" alt="{escaped(edition.title())} {escaped(release["tag"] if release else "All releases")}" width="230">]({change})']
         if release:
             for asset in release['assets']:
                 key = hashlib.sha256(asset['url'].encode()).hexdigest()[:16]
@@ -235,7 +248,7 @@ def make_files(data):
         else:
             details += [f'{edition.title()}: ' + ('No stable release yet / Стабильного релиза пока нет.' if edition in data else 'Release data temporarily unavailable / Данные релиза временно недоступны.')]
         details += [f'{edition.title()}: [Releases]({url}/releases) · [Source]({url}) · [Changelog]({change})' + (f' · {md_text(release["date"])}' if release else '')]
-    block += [' '.join(versions), '', '## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '', ' '.join(links), '', '<br>\n'.join(details), '', '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
+    block += ['## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '', ' '.join(links), '', '<br>\n'.join(details), '', '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
     return files, '\n'.join(block)
 
 
