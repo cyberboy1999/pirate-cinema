@@ -79,7 +79,7 @@ Display is 64px on the wide banner and 43px on mobile. Compact card platform tit
 
 ## Layout
 
-Wide/mobile banners are 1200×250 and 600×260. GitHub `<picture>` switches these at max-width 600px. Two independent 350×58 version links display at width 230 immediately below the brand panel. Download tiles use a 400×210 viewBox at width 260 and occupy one shared Markdown paragraph: Windows, Linux and Android fit one desktop row; narrow hosts wrap naturally. No statistics banner or separate edition heading blocks are displayed.
+Wide/mobile banners are 1200×300 and 600×300. Three adjacent image fragments use widths 38%, 30% and 32%, with matching cropped viewBoxes. Their `<picture>` sources switch at max-width 600px. The first two fragments contain the edition-version labels and link independently to their release pages; no separate buttons sit below the banner. Download tiles use a 400×210 viewBox at width 260 and occupy one shared Markdown paragraph: Windows, Linux and Android fit one desktop row; narrow hosts wrap naturally. No statistics banner or separate edition heading blocks are displayed.
 
 **The Edition Parity Rule.** Desktop and Android use the same visual hierarchy; versions remain independent.
 
@@ -95,7 +95,7 @@ Tiles use softly rounded outer corners; the inset download action uses the small
 
 ### Banner
 
-A compact brand panel with the ship, product name and short proposition. Independent edition-version buttons follow immediately below it as separate Markdown links. SVG image internals cannot provide independently clickable regions in GitHub README.
+A compact brand panel with the ship, product name, short proposition and edition-version labels. The panel is rendered as three adjoining cropped images, with independent outer links for the Desktop and Android areas. These are HTML image links, not links embedded inside SVG.
 
 ### Download tile
 
@@ -103,7 +103,7 @@ Platform symbol and title lead; architecture, package type, size and release tag
 
 ### Version links
 
-Two equal compact SVG buttons open the corresponding stable release pages. They remain independent of the direct per-platform download cards. Missing stable data links to all releases and is labeled honestly. The old statistics panel is removed.
+Two labels inside the continuous banner belong to independently linked image fragments. They open the corresponding stable release pages. Missing stable data links to all releases and is labeled honestly. The old standalone version buttons and statistics panel are removed.
 
 ## Do's and Don'ts
 

@@ -154,8 +154,17 @@ class DownloadCenterTests(unittest.TestCase):
         self.assertEqual(row.count('width="260"'), 3)
         self.assertIn('download/android/', row)
         for edition, repo in dc.REPOS.items():
-            self.assertIn(f'version-{edition}.svg', md)
-            self.assertIn(f'](https://github.com/{repo}/releases/tag/v1.0)', md)
+            self.assertIn(f'banner-{edition}.svg', md)
+            self.assertIn(f'<a href="https://github.com/{repo}/releases/tag/v1.0">', md)
+        self.assertNotIn('version-desktop.svg', md)
+        self.assertNotIn('width="230"', md)
+        self.assertIn('</a><a href=', md)
+        self.assertIn('width="38%"', md)
+        for mobile, total in [(False,1200),(True,600)]:
+            suffix='-mobile' if mobile else ''
+            for name, percent, offset in [('desktop',38,0),('android',30,38),('art',32,68)]:
+                node=ET.fromstring(files[f'banner-{name}{suffix}.svg'])
+                self.assertEqual(node.attrib['viewBox'], f'{total*offset//100} 0 {total*percent//100} 300')
 
     def test_determinism_cleanup_and_exclusive_writer(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -111,10 +111,13 @@ This optional credential is not installed or required by this change.
 - Every SVG was rasterized with Chromium. Desktop light/dark (1000px), tablet
   light (768px) and mobile dark (390px) were inspected. The compact revision was
   checked again at 1000px (light/dark) and 390px (dark). Download cards are 260px
-  wide in a single shared row on desktop, wrapping on mobile. Two separate linked
-  SVG version buttons sit directly below the banner, because GitHub cannot expose
-  independent clickable regions inside an SVG rendered as an image. The old
-  statistics banner and duplicated edition headings are removed.
+  wide in a single shared row on desktop, wrapping on mobile. The first banner is
+  split into adjacent 38% / 30% / 32% SVG fragments, using the inline-image approach
+  from [imagetest](https://github.com/sadCTNBEH/imagetest). The first two fragments
+  are independently linked to Desktop and Android stable releases. Mobile sources
+  use the same proportions and larger type. Browser hit tests at 1000px and 390px
+  confirmed both version regions resolve to the correct link, without seams or
+  wrapping. No separate version buttons or statistics banner remain below it.
 - Native GitHub iOS/Android app rendering, real release deletion/edit events and
   optional cross-repository dispatch were not physically exercised. Event behavior
   is configured and fixture tested; no fake releases were published for testing.
@@ -132,7 +135,7 @@ No Desktop or Android application build is needed for this change.
 
 - `assets/readme/theme.json`: source palette.
 - `assets/readme/icons/brand.svg`: existing ship mark as vector paths.
-- `assets/readme/banner*.svg`, `version-*.svg`: generated brand panel and linked versions.
+- `assets/readme/banner*.svg`: complete source panels and independently linked responsive fragments.
 - `assets/readme/download/{desktop,android}/generated-*.svg`: generated cards.
 - `assets/readme/release-data.json`: last-known independent release metadata.
 - `scripts/generate_download_center.py`: stdlib API and rendering pipeline.
