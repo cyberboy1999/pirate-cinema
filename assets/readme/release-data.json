@@ -1,0 +1,52 @@
+{
+  "android": {
+    "release": {
+      "assets": [
+        {
+          "architecture": "ARM64 + ARMv7",
+          "downloads": 5,
+          "format": "APK",
+          "name": "Pirate-Cinema-Android-0.6.2-arm32-arm64.apk",
+          "platform": "Android",
+          "size": 82292045,
+          "type": "Application",
+          "url": "https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.2/Pirate-Cinema-Android-0.6.2-arm32-arm64.apk"
+        }
+      ],
+      "date": "2026-10-31",
+      "name": "Pirate Cinema Android 0.6.2",
+      "tag": "v0.6.2",
+      "url": "https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2"
+    }
+  },
+  "desktop": {
+    "release": {
+      "assets": [
+        {
+          "architecture": "x64",
+          "downloads": 10,
+          "format": "EXE",
+          "name": "Pirate-Cinema-Setup-0.9.1-win-x64.exe",
+          "platform": "Windows",
+          "size": 52943863,
+          "type": "Installer",
+          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-Setup-0.9.1-win-x64.exe"
+        },
+        {
+          "architecture": "x64",
+          "downloads": 2,
+          "format": "APPIMAGE",
+          "name": "Pirate-Cinema-0.9.1-x86_64.AppImage",
+          "platform": "Linux",
+          "size": 14526968,
+          "type": "Portable",
+          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-0.9.1-x86_64.AppImage"
+        }
+      ],
+      "date": "2026-11-21",
+      "name": "Pirate Cinema 0.9.1",
+      "tag": "v0.9.1",
+      "url": "https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1"
+    }
+  }
+}
