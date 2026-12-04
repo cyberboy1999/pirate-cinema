@@ -22,7 +22,9 @@ Android: [Releases](https://github.com/cyberboy1999/pirate-cinema-android/releas
 
 **Русский** · [English](#english)
 
-![Главный экран Pirate Cinema](docs/images/pirate-cinema-home.png)
+![Главный экран Pirate Cinema Desktop 0.9.1 — актуальный интерфейс](docs/images/pirate-cinema-desktop-0.9.1.png)
+
+Desktop 0.9.1 · Чистый профиль с публичным каталогом Cinemeta, без личной медиатеки и истории. / Clean profile with the public Cinemeta catalog, without a personal library or viewing history.
 
 Pirate Cinema — локальное медиаприложение на Rust и Dioxus. Настольная версия ищет раздачи через локальный индекс или Torznab, загружает выбранный файл встроенным librqbit и воспроизводит FFmpeg HLS-поток через ArtPlayer. Медиатека и история каждого файла хранятся локально в SQLite.
 
