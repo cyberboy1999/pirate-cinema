@@ -4,7 +4,7 @@
       "assets": [
         {
           "architecture": "ARM64 + ARMv7",
-          "downloads": 5,
+          "downloads": 6,
           "format": "APK",
           "name": "Pirate-Cinema-Android-0.6.2-arm32-arm64.apk",
           "platform": "Android",
@@ -24,7 +24,7 @@
       "assets": [
         {
           "architecture": "x64",
-          "downloads": 10,
+          "downloads": 11,
           "format": "EXE",
           "name": "Pirate-Cinema-Setup-0.9.1-win-x64.exe",
           "platform": "Windows",
@@ -34,7 +34,7 @@
         },
         {
           "architecture": "x64",
-          "downloads": 2,
+          "downloads": 3,
           "format": "APPIMAGE",
           "name": "Pirate-Cinema-0.9.1-x86_64.AppImage",
           "platform": "Linux",
