@@ -60,7 +60,7 @@ jobs:
         run: python scripts/generate_download_center.py
       - name: Commit only changed generated files
         run: |
-          git add README.md assets/readme/banner.svg assets/readme/banner-mobile.svg assets/readme/statistics.svg assets/readme/statistics-mobile.svg assets/readme/download assets/readme/release-data.json
+          git add README.md assets/readme/banner.svg assets/readme/banner-mobile.svg assets/readme/version-desktop.svg assets/readme/version-android.svg assets/readme/download assets/readme/release-data.json
           if git diff --cached --quiet; then
             echo 'Download Center is already current.'
             exit 0

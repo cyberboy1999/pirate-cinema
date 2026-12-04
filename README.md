@@ -6,33 +6,16 @@
   <img src="assets/readme/banner.svg" alt="Pirate Cinema — local-first streaming for Desktop and Android" width="1200">
 </picture>
 
+[<img src="assets/readme/version-desktop.svg" alt="Desktop v0.9.1" width="230">](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1) [<img src="assets/readme/version-android.svg" alt="Android v0.6.2" width="230">](https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2)
+
 ## Download / Скачать
 
-Stable builds only · Только стабильные сборки. Versions are independent / Версии независимы.
+Stable builds only · Только стабильные сборки.
 
-### Desktop Edition
+[<img src="assets/readme/download/desktop/generated-b8ee0487646ce078.svg" alt="Download Windows · x64 · Installer · EXE · 50.5 MiB · v0.9.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-Setup-0.9.1-win-x64.exe) [<img src="assets/readme/download/desktop/generated-0622a689677dd89e.svg" alt="Download Linux · x64 · Portable · APPIMAGE · 13.9 MiB · v0.9.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-0.9.1-x86_64.AppImage) [<img src="assets/readme/download/android/generated-95370c2e17c7cbd1.svg" alt="Download Android · ARM64 + ARMv7 · Application · APK · 78.5 MiB · v0.6.2" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.2/Pirate-Cinema-Android-0.6.2-arm32-arm64.apk)
 
-**v0.9.1** · 2026-11-21
-
-[<img src="assets/readme/download/desktop/generated-b8ee0487646ce078.svg" alt="Download Windows · x64 · Installer · EXE · 50.5 MiB · v0.9.1" width="360">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-Setup-0.9.1-win-x64.exe) [<img src="assets/readme/download/desktop/generated-0622a689677dd89e.svg" alt="Download Linux · x64 · Portable · APPIMAGE · 13.9 MiB · v0.9.1" width="360">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-0.9.1-x86_64.AppImage)
-
-[All releases / Все релизы](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source / Код](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1)
-
-### Android Edition
-
-**v0.6.2** · 2026-10-31
-
-[<img src="assets/readme/download/android/generated-95370c2e17c7cbd1.svg" alt="Download Android · ARM64 + ARMv7 · Application · APK · 78.5 MiB · v0.6.2" width="360">](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.2/Pirate-Cinema-Android-0.6.2-arm32-arm64.apk)
-
-[All releases / Все релизы](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source / Код](https://github.com/cyberboy1999/pirate-cinema-android) · [Changelog](https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2)
-
-<picture>
-  <source media="(max-width: 600px)" srcset="assets/readme/statistics-mobile.svg">
-  <img src="assets/readme/statistics.svg" alt="Stable release dates, build downloads and architectures" width="780">
-</picture>
-
-Downloads count installable assets in the current stable release only, not all-time downloads.
-Скачивания указаны для установочных файлов текущего стабильного релиза, не за всё время.
+Desktop: [Releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1) · 2026-11-21<br>
+Android: [Releases](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema-android) · [Changelog](https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2) · 2026-10-31
 
 [Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)
 <!-- DOWNLOAD_CENTER_END -->

@@ -140,9 +140,22 @@ class DownloadCenterTests(unittest.TestCase):
         d = data()
         d['desktop'] = dc.normalize_release(dc.REPOS['desktop'], release(names=[f'Cinema-{i}-linux-arm64.deb' for i in range(35)]))
         files, md = dc.make_files(d)
-        self.assertEqual(md.count('[<img src='), 36)
+        self.assertEqual(md.count('width="260"'), 36)
         for value in files.values():
             ET.fromstring(value)
+
+    def test_compact_row_and_independent_version_links(self):
+        files, md = dc.make_files(data())
+        self.assertNotIn('statistics', md)
+        self.assertNotIn('### Desktop', md)
+        self.assertNotIn('### Android', md)
+        self.assertFalse(any('statistics' in path for path in files))
+        row = next(line for line in md.splitlines() if 'download/desktop/' in line)
+        self.assertEqual(row.count('width="260"'), 3)
+        self.assertIn('download/android/', row)
+        for edition, repo in dc.REPOS.items():
+            self.assertIn(f'version-{edition}.svg', md)
+            self.assertIn(f'](https://github.com/{repo}/releases/tag/v1.0)', md)
 
     def test_determinism_cleanup_and_exclusive_writer(self):
         with tempfile.TemporaryDirectory() as temp:

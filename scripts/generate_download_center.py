@@ -177,48 +177,34 @@ def size_label(value):
 
 
 def card(asset, release):
-    body = icon(asset['platform'], 36, 38, .72)
-    body += text(105, 57, asset['platform'], 30, weight=650) + text(105, 85, asset['type'], 17, 'muted')
-    body += text(36, 139, clipped(asset['architecture'], 34), 25, weight=600)
-    body += text(36, 172, f"{asset['format']}  ·  {size_label(asset['size'])}", 18, 'muted')
-    body += text(36, 239, clipped(release['tag'], 24), 18, 'muted')
-    body += f'<rect x="318" y="204" width="206" height="52" rx="14" fill="{THEME["accent"]}"/>'
-    body += '<g stroke="#08090c" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M345 219v17m-6-6 6 6 6-6m-15 9v5h18v-5"/></g>'
-    body += f'<text x="365" y="237" fill="{THEME["background"]}" font-size="19" font-weight="650">Download</text>'
-    return svg(560, 288, f"Download {asset['name']}", body)
+    body = icon(asset['platform'], 24, 27, .56)
+    body += text(77, 43, asset['platform'], 28, weight=650) + text(77, 69, asset['type'], 18, 'muted')
+    body += text(24, 109, clipped(asset['architecture'], 27), 22, weight=600)
+    body += text(24, 138, f"{asset['format']}  ·  {size_label(asset['size'])}", 18, 'muted')
+    body += text(24, 182, clipped(release['tag'], 18), 18, 'muted')
+    body += f'<rect x="217" y="155" width="159" height="39" rx="12" fill="{THEME["accent"]}"/>'
+    body += '<g stroke="#08090c" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M238 165v13m-5-5 5 5 5-5m-13 9v4h16v-4"/></g>'
+    body += f'<text x="256" y="181" fill="{THEME["background"]}" font-size="18" font-weight="650">Download</text>'
+    return svg(400, 210, f"Download {asset['name']}", body)
 
 
 def banner(data, mobile=False):
-    width, height = (600, 390) if mobile else (1200, 330)
+    width, height = (600, 260) if mobile else (1200, 250)
     logo = (ROOT / 'assets/readme/icons/brand.svg').read_text(encoding='utf-8')
     paths = re.search(r'<path[^>]+/>', logo).group()
     body = f'<g transform="translate({width-205} 34) scale(.34)" fill="{THEME["accent"]}" opacity=".8">{paths}</g>'
-    body += text(40, 85 if mobile else 100, 'Pirate Cinema', 43 if mobile else 64, weight=650)
-    body += text(40, 133 if mobile else 151, 'Your library. Your screen.', 23 if mobile else 30)
-    body += text(40, 171 if mobile else 194, 'Local-first streaming. Built with Rust.', 18 if mobile else 22, 'muted')
-    for i, edition in enumerate(REPOS):
-        release = data.get(edition, {}).get('release')
-        label = f"{edition.title()}  {release['tag'] if release else '— no stable release'}"
-        x, y = (40, 272 + i * 44) if mobile else (40 + i * 370, 281)
-        body += text(x, y, clipped(label, 38), 20, 'accent', 600)
-    body += text(40, 224 if mobile else 235, 'Windows  ·  Linux  ·  Android', 17, 'muted')
-    return svg(width, height, 'Pirate Cinema — Desktop and Android stable releases', body)
+    body += text(40, 85, 'Pirate Cinema', 43 if mobile else 64, weight=650)
+    body += text(40, 133, 'Your library. Your screen.', 23 if mobile else 30)
+    body += text(40, 171, 'Local-first streaming. Built with Rust.', 18 if mobile else 22, 'muted')
+    body += text(40, 224 if mobile else 216, 'Windows  ·  Linux  ·  Android', 17, 'muted')
+    return svg(width, height, 'Pirate Cinema — Desktop and Android', body)
 
 
-def statistics(data, mobile=False):
-    body = ''
-    for i, edition in enumerate(REPOS):
-        release = data.get(edition, {}).get('release')
-        y = 44 + i * 106
-        body += text(30, y, f'{edition.title()} Edition', 24, weight=600)
-        if release:
-            assets = release['assets']
-            body += text(30, y+31, f"{release['date']}  ·  {sum(a['downloads'] for a in assets):,} build downloads", 16 if mobile else 18, 'muted')
-            arch = ' / '.join(sorted({a['architecture'] for a in assets}))
-            body += text(30, y+58, clipped(arch or 'No installable assets', 35 if mobile else 60), 16 if mobile else 17, 'muted')
-        else:
-            body += text(30, y+35, 'No stable download available', 18, 'muted')
-    return svg(420 if mobile else 780, 248, 'Stable release dates and downloads of installable assets only', body)
+def version_button(edition, release):
+    label = f"{edition.title()}  {release['tag'] if release else 'All releases'}"
+    body = text(22, 36, clipped(label, 30), 21, 'accent', 600)
+    body += f'<path d="M316 23h10v10m-13 3 13-13" fill="none" stroke="{THEME["accent"]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+    return svg(350, 58, label, body)
 
 
 def md_text(value):
@@ -226,30 +212,30 @@ def md_text(value):
 
 
 def make_files(data):
-    files = {'banner.svg': banner(data), 'banner-mobile.svg': banner(data, True), 'statistics.svg': statistics(data), 'statistics-mobile.svg': statistics(data, True)}
-    block = [START, '<picture>', '  <source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg">', '  <img src="assets/readme/banner.svg" alt="Pirate Cinema — local-first streaming for Desktop and Android" width="1200">', '</picture>', '', '## Download / Скачать', '', 'Stable builds only · Только стабильные сборки. Versions are independent / Версии независимы.', '']
+    files = {'banner.svg': banner(data), 'banner-mobile.svg': banner(data, True)}
+    block = [START, '<picture>', '  <source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg">', '  <img src="assets/readme/banner.svg" alt="Pirate Cinema — local-first streaming for Desktop and Android" width="1200">', '</picture>', '']
+    versions, links, details = [], [], []
     for edition, repo in REPOS.items():
         release = data.get(edition, {}).get('release')
-        block += [f'### {edition.title()} Edition', '']
+        version_path = f'version-{edition}.svg'
+        files[version_path] = version_button(edition, release)
+        url = f'https://github.com/{repo}'
+        change = release['url'] if release else f'{url}/releases'
+        versions += [f'[<img src="assets/readme/{version_path}" alt="{escaped(edition.title())} {escaped(release["tag"] if release else "All releases")}" width="230">]({change})']
         if release:
-            block += [f"**{md_text(release['tag'])}** · {md_text(release['date'])}", '']
-            links = []
             for asset in release['assets']:
                 key = hashlib.sha256(asset['url'].encode()).hexdigest()[:16]
                 path = f'download/{edition}/generated-{key}.svg'
                 files[path] = card(asset, release)
                 alt = f"Download {asset['platform']} · {asset['architecture']} · {asset['type']} · {asset['format']} · {size_label(asset['size'])} · {release['tag']}"
                 target = urllib.parse.quote(asset['url'], safe=':/%')
-                links += [f'[<img src="assets/readme/{path}" alt="{escaped(alt)}" width="360">]({target})']
-            block += [' '.join(links), '']
+                links += [f'[<img src="assets/readme/{path}" alt="{escaped(alt)}" width="260">]({target})']
             if not release['assets']:
-                block += ['No installable files published / Установочные файлы пока не опубликованы.', '']
+                details += [f'{edition.title()}: no installable files / Установочные файлы пока не опубликованы.']
         else:
-            block += [('No stable release yet / Стабильного релиза пока нет.' if edition in data else 'Release data temporarily unavailable / Данные релиза временно недоступны.'), '']
-        url = f'https://github.com/{repo}'
-        change = release['url'] if release else f'{url}/releases'
-        block += [f'[All releases / Все релизы]({url}/releases) · [Source / Код]({url}) · [Changelog]({change})', '']
-    block += ['<picture>', '  <source media="(max-width: 600px)" srcset="assets/readme/statistics-mobile.svg">', '  <img src="assets/readme/statistics.svg" alt="Stable release dates, build downloads and architectures" width="780">', '</picture>', '', 'Downloads count installable assets in the current stable release only, not all-time downloads.', 'Скачивания указаны для установочных файлов текущего стабильного релиза, не за всё время.', '', '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
+            details += [f'{edition.title()}: ' + ('No stable release yet / Стабильного релиза пока нет.' if edition in data else 'Release data temporarily unavailable / Данные релиза временно недоступны.')]
+        details += [f'{edition.title()}: [Releases]({url}/releases) · [Source]({url}) · [Changelog]({change})' + (f' · {md_text(release["date"])}' if release else '')]
+    block += [' '.join(versions), '', '## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '', ' '.join(links), '', '<br>\n'.join(details), '', '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
     return files, '\n'.join(block)
 
 

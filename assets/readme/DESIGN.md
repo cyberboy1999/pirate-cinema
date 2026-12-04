@@ -15,7 +15,7 @@ typography:
     fontWeight: 650
   title:
     fontFamily: "Segoe UI, Helvetica, Arial, sans-serif"
-    fontSize: "30px"
+    fontSize: "28px"
     fontWeight: 650
   body:
     fontFamily: "Segoe UI, Helvetica, Arial, sans-serif"
@@ -27,11 +27,11 @@ typography:
     fontWeight: 400
 rounded:
   tile: "28px"
-  action: "14px"
+  action: "12px"
 spacing:
   card-inset: "36px"
   banner-inset: "40px"
-  statistics-inset: "30px"
+  version-inset: "22px"
 components:
   download-tile:
     textColor: "{colors.text}"
@@ -75,11 +75,11 @@ Background, surface and elevated graphite establish the dark material family. Wa
 
 All SVG text uses the frontmatter system stack, as required by the self-contained artifact brief. This is a scoped portability decision, not an application-wide display-font prescription.
 
-Display is 64px on the wide banner and 43px on mobile. Card platform titles use 30px/650; architecture uses 25px/600. Supporting banner text uses 30/23px and 22/18px desktop/mobile. Metadata uses 16–20px, generally weight 400; the action label is 19px/650. SVG coordinates position baselines; no line-height or letter-spacing scale is established. Sizes are SVG user units before README image scaling.
+Display is 64px on the wide banner and 43px on mobile. Compact card platform titles use 28px/650; architecture uses 22px/600. Supporting banner text uses 30/23px and 22/18px desktop/mobile. Metadata and action labels use 18px; independent version links use 21px/600. Sizes are SVG user units before README image scaling.
 
 ## Layout
 
-Wide/mobile banners are 1200×330 and 600×390. Statistics are 780×248 and 420×248. GitHub `<picture>` switches these at max-width 600px. Download tiles retain a 560×288 viewBox and are linked at width 360 in normal Markdown flow; wrapping belongs to the host renderer. Banner, card and statistics insets follow the frontmatter. Editions share the same card template and heading level.
+Wide/mobile banners are 1200×250 and 600×260. GitHub `<picture>` switches these at max-width 600px. Two independent 350×58 version links display at width 230 immediately below the brand panel. Download tiles use a 400×210 viewBox at width 260 and occupy one shared Markdown paragraph: Windows, Linux and Android fit one desktop row; narrow hosts wrap naturally. No statistics banner or separate edition heading blocks are displayed.
 
 **The Edition Parity Rule.** Desktop and Android use the same visual hierarchy; versions remain independent.
 
@@ -95,15 +95,15 @@ Tiles use softly rounded outer corners; the inset download action uses the small
 
 ### Banner
 
-A calm brand panel with the ship, product name, short proposition and independently generated edition labels. Mobile moves edition labels into separate rows.
+A compact brand panel with the ship, product name and short proposition. Independent edition-version buttons follow immediately below it as separate Markdown links. SVG image internals cannot provide independently clickable regions in GitHub README.
 
 ### Download tile
 
 Platform symbol and title lead; architecture, package type, size and release tag support the gold action. The whole image is a Markdown link to the actual stable release asset. The painted action is part of that image, not a separate HTML control. No custom hover, focus or pressed states exist; the host owns link behavior. Alternative text carries the download details.
 
-### Statistics panel
+### Version links
 
-Two equally weighted edition rows show publication date, installable-build downloads and architectures. Mobile uses shorter lines. Missing stable data is explicit text rather than a fabricated release.
+Two equal compact SVG buttons open the corresponding stable release pages. They remain independent of the direct per-platform download cards. Missing stable data links to all releases and is labeled honestly. The old statistics panel is removed.
 
 ## Do's and Don'ts
 

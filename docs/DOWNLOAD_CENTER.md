@@ -53,9 +53,9 @@ previous metadata, while the other edition can update. A successful latest-relea
 offering prereleases as stable. Missing initial data is labeled unavailable.
 No fetch timestamp is serialized: identical API data produces identical bytes.
 
-Downloads count only published installation assets of the current stable release.
-This is deliberately not an all-time or all-release total. Stars, license metrics
-and all-time downloads are omitted; no incomplete pagination estimate is shown.
+Download counts remain in the cached API metadata but are not displayed: the
+statistics banner was removed at the owner's request. Stars, license metrics
+and all-time downloads are also omitted.
 
 The generator escapes API text as XML/Markdown, restricts direct links to the
 corresponding GitHub repository, validates marker counts, uses atomic file writes
@@ -92,7 +92,7 @@ This optional credential is not installed or required by this change.
 
 ## Verification / Проверки
 
-- 15 unit/integration tests cover independent and simultaneous edition changes,
+- 16 unit/integration tests cover independent and simultaneous edition changes,
   API/network/rate-limit/truncated-response failures, no stable or prerelease-only
   repositories, nightly fallback, asset pagination/deduplication, added/deleted/
   renamed assets, architecture/size/card-count changes, XML/HTML escaping,
@@ -109,8 +109,12 @@ This optional credential is not installed or required by this change.
   rendering. Actual HEAD requests for all three stable installation URLs returned
   HTTP 200 with matching content lengths at implementation time.
 - Every SVG was rasterized with Chromium. Desktop light/dark (1000px), tablet
-  light (768px) and mobile dark (390px) were inspected. A separate mobile banner
-  and statistics panel avoid desktop text shrinking unnecessarily.
+  light (768px) and mobile dark (390px) were inspected. The compact revision was
+  checked again at 1000px (light/dark) and 390px (dark). Download cards are 260px
+  wide in a single shared row on desktop, wrapping on mobile. Two separate linked
+  SVG version buttons sit directly below the banner, because GitHub cannot expose
+  independent clickable regions inside an SVG rendered as an image. The old
+  statistics banner and duplicated edition headings are removed.
 - Native GitHub iOS/Android app rendering, real release deletion/edit events and
   optional cross-repository dispatch were not physically exercised. Event behavior
   is configured and fixture tested; no fake releases were published for testing.
@@ -128,7 +132,7 @@ No Desktop or Android application build is needed for this change.
 
 - `assets/readme/theme.json`: source palette.
 - `assets/readme/icons/brand.svg`: existing ship mark as vector paths.
-- `assets/readme/banner*.svg`, `statistics*.svg`: generated responsive artwork.
+- `assets/readme/banner*.svg`, `version-*.svg`: generated brand panel and linked versions.
 - `assets/readme/download/{desktop,android}/generated-*.svg`: generated cards.
 - `assets/readme/release-data.json`: last-known independent release metadata.
 - `scripts/generate_download_center.py`: stdlib API and rendering pipeline.
