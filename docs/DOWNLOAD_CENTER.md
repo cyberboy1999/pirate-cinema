@@ -116,8 +116,13 @@ This optional credential is not installed or required by this change.
   is configured and fixture tested; no fake releases were published for testing.
 
 Generated previews and development tools are under ignored `local-builds/`.
-The workflow's first real manual run must be checked after publishing it to the
-default branch. No Desktop or Android application build is needed for this change.
+The [first real manual run](https://github.com/cyberboy1999/pirate-cinema/actions/runs/47337618087)
+completed successfully on the default branch: all 15 tests passed, both release
+sources refreshed, and the unchanged result correctly created no commit. The
+[pull-request test run](https://github.com/cyberboy1999/pirate-cinema/actions/runs/47337496721)
+also passed. The source change was merged through
+[PR #10](https://github.com/cyberboy1999/pirate-cinema/pull/10).
+No Desktop or Android application build is needed for this change.
 
 ## Files / Файлы
 
