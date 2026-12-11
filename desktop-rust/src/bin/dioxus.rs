@@ -305,10 +305,7 @@ fn App() -> Element {
             ..
         } = event
         {
-            if *window_id != close_window.window.id()
-                || *closing.peek()
-                || web_player.peek().is_none()
-            {
+            if *window_id != close_window.window.id() || *closing.peek() {
                 return;
             }
             let close_to_tray = settings_path()
@@ -317,6 +314,7 @@ fn App() -> Element {
                 .map(|preferences| preferences.close_to_tray)
                 .unwrap_or(true);
             if close_to_tray && has_tray {
+                close_window.set_close_behavior(dioxus::desktop::WindowCloseBehaviour::WindowHides);
                 return;
             }
             closing.set(true);
@@ -324,6 +322,7 @@ fn App() -> Element {
             let close_window = close_window.clone();
             spawn(async move {
                 flush_web_progress().await;
+                let _ = tokio::task::spawn_blocking(shutdown_owned_processes).await;
                 close_window
                     .set_close_behavior(dioxus::desktop::WindowCloseBehaviour::WindowCloses);
                 close_window.close();
@@ -537,6 +536,13 @@ fn App() -> Element {
                     startPosition,
                     enableWorker: true,
                     startFragPrefetch: true,
+                    fragLoadPolicy: {{
+                        ...window.Hls.DefaultConfig.fragLoadPolicy,
+                        default: {{
+                            ...window.Hls.DefaultConfig.fragLoadPolicy.default,
+                            maxTimeToFirstByteMs: 75000,
+                        }},
+                    }},
                     maxBufferLength: 60,
                     maxMaxBufferLength: 120,
                     backBufferLength: 30,
@@ -1961,6 +1967,7 @@ fn App() -> Element {
                                     metadata_status: metadata_status(),
                                     on_back: move |_| page.set(Page::Library),
                                     on_play: play_file,
+                                    shared_busy: busy,
                                     on_media_type: update_media_type,
                                     on_title: update_title,
                                     on_refresh_metadata: refresh_selected_metadata,
@@ -2459,6 +2466,10 @@ fn launch_playback(
     mut web_player: Signal<Option<WebPlayback>>,
     mut server: Signal<ServerState>,
 ) {
+    if pirate_cinema_core::preflight::is_checking() {
+        server.write().error = "Дождитесь завершения проверки раздачи или отмените её".into();
+        return;
+    }
     let window = dioxus::desktop::window();
     if window.window.is_minimized() || !window.window.is_visible() {
         server.write().error = "Восстановите окно приложения, чтобы начать воспроизведение".into();

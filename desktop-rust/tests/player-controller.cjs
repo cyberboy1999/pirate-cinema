@@ -23,6 +23,8 @@ class Node extends EventTarget {
 }
 class Option { constructor(text,value,_,selected) { Object.assign(this,{text,value,selected}); } }
 class Hls {
+  static DefaultConfig={fragLoadPolicy:{default:{maxTimeToFirstByteMs:10000,maxLoadTimeMs:120000,
+    timeoutRetry:{maxNumRetry:4},errorRetry:{maxNumRetry:6}}}};
   static isSupported() { return true; }
   static Events={FRAG_BUFFERED:'buffer',FRAG_LOADED:'fragment',ERROR:'error',SUBTITLE_TRACKS_UPDATED:'subs'};
   static ErrorTypes={NETWORK_ERROR:'network',MEDIA_ERROR:'media'};
@@ -74,6 +76,11 @@ const metadata=art=>{art.duration=200;art.template.$video.duration=200;art.templ
 (async()=>{
   await tick(); const art=window.__pirateCinemaArt;
   assert.ok(art); assert.equal(window.__pirateCinemaSnapshot(),null,'loading must not overwrite resume');
+  const fragmentPolicy=window.__pirateCinemaHls.options.fragLoadPolicy.default;
+  assert.equal(fragmentPolicy.maxTimeToFirstByteMs,75000,'allow the local encoder its full 60-second preparation deadline');
+  assert.equal(fragmentPolicy.maxLoadTimeMs,120000);
+  assert.equal(fragmentPolicy.timeoutRetry,Hls.DefaultConfig.fragLoadPolicy.default.timeoutRetry);
+  assert.equal(fragmentPolicy.errorRetry,Hls.DefaultConfig.fragLoadPolicy.default.errorRetry);
   window.__pirateCinemaSave(); assert.equal(messages.filter(x=>x.kind==='progress').length,0);
   metadata(art); art.currentTime=100; art.template.$video.currentTime=100;
   art.emit('video:pause'); assert.equal(messages.at(-1).position,100);

@@ -110,6 +110,19 @@ pub fn create_local_backup(
     HistoryStore::open(history_path)
         .map_err(|error| error.to_string())?
         .snapshot_to(&target.join("history.sqlite"))?;
+    if let Some(root) = history_path.parent() {
+        let online_history = root.join("rutube-history.sqlite");
+        if online_history.is_file() {
+            Connection::open_with_flags(&online_history, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|error| error.to_string())?
+                .backup(
+                    rusqlite::MAIN_DB,
+                    target.join("rutube-history.sqlite"),
+                    None::<fn(rusqlite::backup::Progress)>,
+                )
+                .map_err(|error| error.to_string())?;
+        }
+    }
     let settings_target = target.join("settings.json");
     match settings_path.filter(|path| path.is_file()) {
         Some(path) => {
@@ -251,11 +264,42 @@ impl HistoryStore {
                 return Err(format!("В резервной базе отсутствует таблица {table}"));
             }
         }
+        for query in [
+            "SELECT torrent_hash,file_index,file_name,file_path,first_played_at,playback_timecode,playback_duration,is_watched,last_played_at,launch_count FROM media_file_history LIMIT 0",
+            "SELECT torrent_hash,media_type FROM media_types LIMIT 0",
+            "SELECT torrent_hash,track_id FROM media_audio_tracks LIMIT 0",
+            "SELECT torrent_hash,title,overview,year,rating,poster_file FROM media_metadata LIMIT 0",
+        ] {
+            source_db.prepare(query).map_err(|error| error.to_string())?;
+        }
         drop(source_db);
         let settings = std::fs::read_to_string(source.join("settings.json"))
             .map_err(|_| "В резервной копии нет settings.json".to_owned())?;
-        serde_json::from_str::<serde_json::Value>(&settings)
+        let settings_value = serde_json::from_str::<serde_json::Value>(&settings)
             .map_err(|_| "Некорректный settings.json в резервной копии".to_owned())?;
+        if !settings_value.is_object() {
+            return Err("settings.json в резервной копии должен содержать JSON-объект".into());
+        }
+
+        let online_history = source.join("rutube-history.sqlite");
+        if online_history.is_file() {
+            let online =
+                Connection::open_with_flags(&online_history, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .map_err(|error| error.to_string())?;
+            let integrity: String = online
+                .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+                .map_err(|error| error.to_string())?;
+            if integrity != "ok" {
+                return Err("Резервная база Rutube повреждена".into());
+            }
+            for query in [
+                "SELECT id,video,playlist,position,duration,updated FROM watched LIMIT 0",
+                "SELECT key,value FROM online_preferences LIMIT 0",
+                "SELECT url,title FROM playlists LIMIT 0",
+            ] {
+                online.prepare(query).map_err(|error| error.to_string())?;
+            }
+        }
 
         #[cfg(feature = "torrent-engine")]
         let preserve_engine_catalog = {
@@ -283,10 +327,21 @@ impl HistoryStore {
         // additive schema after every restore so collections remain usable.
         Self::initialize_schema(&self.db).map_err(|error| error.to_string())?;
 
+        if online_history.is_file() {
+            std::fs::create_dir_all(profile_root).map_err(|error| error.to_string())?;
+            Connection::open(profile_root.join("rutube-history.sqlite"))
+                .map_err(|error| error.to_string())?
+                .restore(
+                    rusqlite::MAIN_DB,
+                    &online_history,
+                    None::<fn(rusqlite::backup::Progress)>,
+                )
+                .map_err(|error| error.to_string())?;
+        }
         if let Some(path) = settings_path {
             let parent = path.parent().ok_or("Некорректный путь настроек")?;
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            std::fs::write(path, settings).map_err(|error| error.to_string())?;
+            crate::atomic_file::write(path, settings.as_bytes())?;
         }
         let mut posters = 0;
         let source_posters = source.join("cache").join("posters");
@@ -1318,6 +1373,13 @@ mod tests {
         let torrserver_dir = root.join("torrserver");
         std::fs::create_dir(&torrserver_dir).unwrap();
         std::fs::write(torrserver_dir.join("config.db"), b"original torrents").unwrap();
+        let online = Connection::open(root.join("rutube-history.sqlite")).unwrap();
+        online.execute_batch("PRAGMA journal_mode=WAL;
+            CREATE TABLE watched(id TEXT PRIMARY KEY,video TEXT,playlist TEXT,position REAL,duration REAL,updated INTEGER);
+            CREATE TABLE online_preferences(key TEXT PRIMARY KEY,value INTEGER);
+            CREATE TABLE playlists(url TEXT PRIMARY KEY,title TEXT);
+            INSERT INTO online_preferences VALUES('quality',720);
+            INSERT INTO playlists VALUES('https://rutube.ru/plst/123/','Saved playlist');").unwrap();
         let backup = create_local_backup(
             &history_path,
             Some(&settings_path),
@@ -1339,6 +1401,11 @@ mod tests {
         .unwrap();
         std::fs::write(poster_dir.join("original.jpg"), b"changed").unwrap();
         std::fs::write(torrserver_dir.join("config.db"), b"changed torrents").unwrap();
+        online
+            .execute("UPDATE online_preferences SET value=1080", [])
+            .unwrap();
+        online.execute("DELETE FROM playlists", []).unwrap();
+        drop(online);
 
         assert_eq!(
             history
@@ -1371,6 +1438,37 @@ mod tests {
             std::fs::read(torrserver_dir.join("config.db")).unwrap(),
             b"original torrents"
         );
+        let online = Connection::open(root.join("rutube-history.sqlite")).unwrap();
+        assert_eq!(
+            online
+                .query_row(
+                    "SELECT value FROM online_preferences WHERE key='quality'",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            720
+        );
+        assert_eq!(
+            online
+                .query_row("SELECT title FROM playlists", [], |row| row
+                    .get::<_, String>(0))
+                .unwrap(),
+            "Saved playlist"
+        );
+        drop(online);
+        history
+            .mark_played(&later_hash, 2, "Retained.mkv", None)
+            .unwrap();
+        let invalid = Connection::open(backup.join("history.sqlite")).unwrap();
+        invalid
+            .execute_batch("DROP TABLE media_types; CREATE TABLE media_types(unrelated TEXT);")
+            .unwrap();
+        drop(invalid);
+        assert!(history
+            .restore_local_backup(&backup, Some(&settings_path), &root, Some(&torrserver_dir))
+            .is_err());
+        assert!(history.get(&later_hash, 2).unwrap().is_some());
 
         drop(history);
         std::fs::remove_dir_all(root).unwrap();
@@ -1478,5 +1576,36 @@ mod tests {
         db.save_progress(&hash, 1, 995, 1000).unwrap();
         assert!(db.recent(10).unwrap().is_empty());
         assert_eq!(db.recently_played(10).unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod invalid_restore_settings_tests {
+    use super::*;
+    #[test]
+    fn non_object_backup_settings_do_not_restore_database() {
+        let root = std::env::temp_dir().join(format!(
+            "pc-restore-shape-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("history.sqlite");
+        let mut history = HistoryStore::open(&path).unwrap();
+        history
+            .mark_played(&"a".repeat(40), 1, "before.mkv", None)
+            .unwrap();
+        let backup = create_local_backup(&path, None, None, &root.join("backups")).unwrap();
+        history
+            .mark_played(&"b".repeat(40), 2, "after.mkv", None)
+            .unwrap();
+        std::fs::write(backup.join("settings.json"), "[]").unwrap();
+        assert!(history
+            .restore_local_backup(&backup, None, &root, None)
+            .is_err());
+        assert!(history.get(&"b".repeat(40), 2).unwrap().is_some());
     }
 }

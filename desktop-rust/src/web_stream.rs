@@ -18,7 +18,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, Mutex, Once,
+        Arc, Mutex, Once, OnceLock,
     },
     time::{Duration, Instant},
 };
@@ -37,9 +37,9 @@ const VIDEO_ENCODING_ARGS: &[&str] = &[
     "-pix_fmt",
     "yuv420p",
     "-g",
-    "72",
+    "9999",
     "-keyint_min",
-    "72",
+    "1",
     "-sc_threshold",
     "0",
     "-force_key_frames",
@@ -49,6 +49,83 @@ static SERVICE: Mutex<Option<Service>> = Mutex::new(None);
 static NEXT: AtomicUsize = AtomicUsize::new(1);
 static EPOCH: AtomicUsize = AtomicUsize::new(0);
 static CACHE_CLEANED: Once = Once::new();
+static NVENC: OnceLock<bool> = OnceLock::new();
+
+fn nvenc_available() -> bool {
+    *NVENC.get_or_init(|| {
+        let Ok(mut cmd) = command() else { return false };
+        let Ok(mut child) = cmd
+            .args([
+                "-nostdin",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=128x128:rate=1",
+                "-frames:v",
+                "1",
+                "-c:v",
+                "h264_nvenc",
+                "-forced-idr",
+                "1",
+                "-f",
+                "null",
+                "-",
+            ])
+            .spawn()
+        else {
+            return false;
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return status.success(),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+            }
+        }
+    })
+}
+
+fn video_encoding_args(hardware: bool) -> Vec<&'static str> {
+    if !hardware {
+        return VIDEO_ENCODING_ARGS.to_vec();
+    }
+    let mut args = vec![
+        "-c:v",
+        "h264_nvenc",
+        "-forced-idr",
+        "1",
+        "-preset",
+        "p4",
+        "-rc",
+        "vbr",
+        "-cq",
+        "18",
+        "-b:v",
+        "0",
+    ];
+    args.extend_from_slice(&VIDEO_ENCODING_ARGS[8..]);
+    // Keep the existing pixel format and source dimensions/frame rate.
+    args.splice(0..0, VIDEO_ENCODING_ARGS[..2].iter().copied());
+    args
+}
+
+fn keep_segment(
+    segment: usize,
+    track: i64,
+    index: usize,
+    audio: i64,
+    encoder: Option<&Encoder>,
+) -> bool {
+    encoder.is_some_and(|e| e.audio == track && segment >= e.start && segment < e.end)
+        || track == audio && segment.abs_diff(index) <= WINDOW
+}
 #[derive(Default)]
 struct SessionSet {
     items: HashMap<String, Arc<Video>>,
@@ -66,6 +143,7 @@ struct Encoder {
     start: usize,
     end: usize,
     audio: i64,
+    hardware: bool,
 }
 impl Drop for Encoder {
     fn drop(&mut self) {
@@ -79,6 +157,7 @@ struct Video {
     probe: Probe,
     encoder: Mutex<Option<Encoder>>,
     closed: AtomicBool,
+    hardware_failed: AtomicBool,
     _stream: StreamLease,
 }
 impl Drop for Video {
@@ -89,6 +168,7 @@ impl Drop for Video {
 }
 #[derive(Clone, Debug)]
 struct Probe {
+    uhd: bool,
     duration: f64,
     tracks: Vec<serde_json::Value>,
 }
@@ -122,6 +202,7 @@ pub fn executable() -> Result<PathBuf, String> {
 }
 fn command() -> Result<Command, String> {
     let mut cmd = Command::new(executable()?);
+    configure_local_transport(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -139,7 +220,7 @@ fn probe(source: &str, epoch: usize) -> Result<Probe, String> {
             "-hide_banner",
             "-nostdin",
             "-rw_timeout",
-            "15000000",
+            "60000000",
             "-i",
             source,
         ])
@@ -161,7 +242,7 @@ fn probe(source: &str, epoch: usize) -> Result<Probe, String> {
         }
         String::from_utf8_lossy(&text).into_owned()
     });
-    let deadline = Instant::now() + Duration::from_secs(35);
+    let deadline = Instant::now() + Duration::from_secs(90);
     loop {
         if child.try_wait().map_err(|e| e.to_string())?.is_some() {
             break;
@@ -176,12 +257,16 @@ fn probe(source: &str, epoch: usize) -> Result<Probe, String> {
             let _ = child.kill();
             let _ = child.wait();
             let _ = reader.join();
-            return Err("Не получены параметры видео за 35 секунд".into());
+            return Err("Не получены параметры видео за 90 секунд. Раздача не успела отдать данные для запуска.".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
     let output = reader.join().map_err(|_| "Ошибка чтения FFmpeg")?;
     parse_probe(&output).map_err(|error| {
+        if output.contains("Error number -138") || output.to_ascii_lowercase().contains("connection timed out") {
+            let details=source.split("/torrents/").nth(1).and_then(|tail|tail.split('/').next()).map(desktop_engine::network_diagnostic).unwrap_or_default();
+            return format!("Тайм-аут чтения торрент-потока: за 60 секунд не поступили необходимые данные видео. {details}");
+        }
         let tail = output
             .lines()
             .rev()
@@ -279,7 +364,23 @@ fn parse_probe(text: &str) -> Result<Probe, String> {
     if !text.contains(": Video:") {
         return Err("В раздаче не найден видеопоток".into());
     }
-    Ok(Probe { duration, tracks })
+    let uhd = text
+        .lines()
+        .filter(|line| line.contains(": Video:"))
+        .any(|line| {
+            line.split(|c: char| c.is_whitespace() || c == ',')
+                .any(|part| {
+                    part.split_once('x').is_some_and(|(w, h)| {
+                        w.parse::<u32>().is_ok_and(|w| w >= 3000)
+                            && h.parse::<u32>().is_ok_and(|h| h >= 1600)
+                    })
+                })
+        });
+    Ok(Probe {
+        duration,
+        tracks,
+        uhd,
+    })
 }
 fn playlist(duration: f64, audio: i64) -> String {
     let count = (duration / SEGMENT).ceil() as usize;
@@ -332,15 +433,23 @@ impl Video {
         if index >= (self.probe.duration / SEGMENT).ceil() as usize {
             return Err("Сегмент вне видео".into());
         }
-        if self.path(index, audio).is_file() {
-            return Ok(());
-        }
         let mut encoder = self
             .encoder
             .lock()
             .map_err(|_| "Состояние кодировщика повреждено")?;
         if self.closed.load(Ordering::Acquire) {
             return Err("Воспроизведение закрыто".into());
+        }
+        self.evict(index, audio, encoder.as_ref());
+        if self.path(index, audio).is_file() {
+            return Ok(());
+        }
+        if let Some(previous) = encoder.as_mut() {
+            if previous.hardware
+                && matches!(previous.child.try_wait(), Ok(Some(status)) if !status.success())
+            {
+                self.hardware_failed.store(true, Ordering::Release);
+            }
         }
         if encoder.as_mut().is_some_and(|e| {
             e.audio == audio
@@ -364,7 +473,7 @@ impl Video {
             "-nostdin",
             "-y",
             "-rw_timeout",
-            "15000000",
+            "60000000",
             "-ss",
             &seconds.to_string(),
             "-i",
@@ -388,7 +497,9 @@ impl Video {
         } else {
             cmd.arg("-an");
         }
-        cmd.args(VIDEO_ENCODING_ARGS)
+        let hardware =
+            self.probe.uhd && !self.hardware_failed.load(Ordering::Acquire) && nvenc_available();
+        cmd.args(video_encoding_args(hardware))
             .args([
                 "-output_ts_offset",
                 &seconds.to_string(),
@@ -414,8 +525,37 @@ impl Video {
             start,
             end: start + WINDOW,
             audio,
+            hardware,
         });
         Ok(())
+    }
+
+    fn evict(&self, index: usize, audio: i64, encoder: Option<&Encoder>) {
+        let Ok(dirs) = std::fs::read_dir(&self.dir) else {
+            return;
+        };
+        for dir in dirs.flatten() {
+            let Ok(track) = dir.file_name().to_string_lossy().parse::<i64>() else {
+                continue;
+            };
+            let Ok(files) = std::fs::read_dir(dir.path()) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let name = file.file_name();
+                let name = name.to_string_lossy();
+                let Some(segment) = name
+                    .strip_prefix("segment-")
+                    .and_then(|s| s.strip_suffix(".ts"))
+                    .and_then(|s| s.parse::<usize>().ok())
+                else {
+                    continue;
+                };
+                if !keep_segment(segment, track, index, audio, encoder) {
+                    let _ = std::fs::remove_file(file.path());
+                }
+            }
+        }
     }
 }
 fn reply(status: StatusCode, kind: &'static str, body: Vec<u8>) -> Response {
@@ -531,7 +671,7 @@ async fn route(
         }
         let path = video.path(index, audio);
         if let Ok(meta) = std::fs::metadata(&path) {
-            if meta.len() > 32 * 1024 * 1024 {
+            if meta.len() > 128 * 1024 * 1024 {
                 return reply(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", Vec::new());
             }
             if let Ok(bytes) = std::fs::read(path) {
@@ -546,6 +686,25 @@ async fn route(
             );
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
+        // Re-enter ensure only after hardware failure, not on every file poll.
+        let failed = video.encoder.lock().ok().is_some_and(|mut encoder| {
+            encoder.as_mut().is_some_and(|e| {
+                e.hardware && matches!(e.child.try_wait(), Ok(Some(status)) if !status.success())
+            })
+        });
+        if failed {
+            let selected = video.clone();
+            if !matches!(
+                tokio::task::spawn_blocking(move || selected.ensure(index, audio)).await,
+                Ok(Ok(()))
+            ) {
+                return reply(
+                    StatusCode::BAD_GATEWAY,
+                    "text/plain",
+                    b"HLS preparation failed".to_vec(),
+                );
+            }
+        }
     }
 }
 pub fn epoch() -> usize {
@@ -591,6 +750,7 @@ pub fn prepare_at(
         probe,
         encoder: Mutex::new(None),
         closed: AtomicBool::new(false),
+        hardware_failed: AtomicBool::new(false),
         _stream: stream,
     });
     let mut service = SERVICE.lock().map_err(|_| "Состояние HLS повреждено")?;
@@ -721,5 +881,59 @@ mod tests {
                 .map(|pair| pair[1]),
             Some("18")
         );
+    }
+
+    #[test]
+    fn hardware_encoding_preserves_timeline_and_quality() {
+        let args = video_encoding_args(true);
+        assert!(args.windows(2).any(|p| p == ["-cq", "18"]));
+        assert!(args.windows(2).any(|p| p == ["-c:v", "h264_nvenc"]));
+        assert!(args
+            .windows(2)
+            .any(|p| p == ["-force_key_frames", "expr:gte(t,n_forced*3)"]));
+        assert!(!args.contains(&"-r"));
+        assert_eq!(video_encoding_args(false), VIDEO_ENCODING_ARGS);
+    }
+
+    #[test]
+    fn cache_retains_only_nearby_selected_track() {
+        assert!(keep_segment(80, 2, 100, 2, None));
+        assert!(keep_segment(120, 2, 100, 2, None));
+        assert!(!keep_segment(79, 2, 100, 2, None));
+        assert!(!keep_segment(100, 3, 100, 2, None));
+        assert!(!keep_segment(usize::MAX, 2, 0, 2, None));
+    }
+}
+
+/// FFmpeg input is always our numeric loopback server, never a public URL.
+pub(crate) fn configure_local_transport(command: &mut Command) {
+    for name in [
+        "http_proxy",
+        "HTTP_PROXY",
+        "https_proxy",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+    ] {
+        command.env_remove(name);
+    }
+    command.env("no_proxy", "127.0.0.1,localhost,::1");
+    command.env("NO_PROXY", "127.0.0.1,localhost,::1");
+}
+
+#[cfg(test)]
+mod local_transport_tests {
+    use super::*;
+    #[test]
+    fn ffmpeg_loopback_does_not_inherit_proxy() {
+        let mut command = Command::new("ffmpeg");
+        command.env("http_proxy", "http://127.0.0.1:9");
+        configure_local_transport(&mut command);
+        let value = command
+            .get_envs()
+            .find(|(name, _)| *name == std::ffi::OsStr::new("http_proxy"))
+            .unwrap()
+            .1;
+        assert!(value.is_none());
     }
 }

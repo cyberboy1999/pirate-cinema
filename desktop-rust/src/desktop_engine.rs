@@ -6,6 +6,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
+static ENGINE_SHUTTING_DOWN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 static ENGINE: Mutex<Option<Arc<Engine>>> = Mutex::new(None);
 static STREAMS: std::sync::LazyLock<Mutex<std::collections::HashMap<String, usize>>> =
@@ -116,6 +118,9 @@ pub fn default_data_dir() -> Result<PathBuf, String> {
 
 fn engine() -> Result<Arc<Engine>, String> {
     let mut engine = ENGINE.lock().map_err(|_| "Состояние librqbit повреждено")?;
+    if ENGINE_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+        return Err("Приложение завершает работу".into());
+    }
     if let Some(engine) = engine.as_ref() {
         return Ok(engine.clone());
     }
@@ -302,16 +307,25 @@ pub fn search_all_sources(
     Ok(found)
 }
 pub fn shutdown() {
-    // Kill/wait only children created here before stopping the owned torrent session.
+    // Drop all session handles before removing files, including on Windows.
     if let Ok(mut state) = ENGINE.lock() {
+        ENGINE_SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Release);
         if let Some(engine) = state.take() {
             if let Some(runtime) = RUNTIME.get() {
-                let _ = std::thread::spawn(move || runtime.block_on(engine.stop())).join();
+                let cleanup = std::thread::spawn(move || {
+                    runtime.block_on(engine.stop());
+                    drop(engine);
+                    if let Ok(profile) = profile_dir() {
+                        if let Err(error) = crate::embedded::cleanup_payload_cache(&profile) {
+                            eprintln!("Не удалось очистить буфер librqbit: {error}");
+                        }
+                    }
+                });
+                let _ = cleanup.join();
             }
         }
     }
 }
-
 fn encode(value: &str) -> String {
     value
         .bytes()
@@ -768,5 +782,103 @@ mod tests {
         let found = parse_torznab(xml).unwrap();
         assert_eq!(found[0].size, "2.00 GiB");
         assert_eq!(found[1].size, "100.0 MiB");
+    }
+}
+
+pub fn torrent_diagnostics(hash: &str) -> Result<serde_json::Value, String> {
+    engine()?.diagnostics(hash)
+}
+
+/// Cancellable preparation for a diagnostics operation; dropping the future is
+/// followed by the caller's StreamLease cleanup, so the swarm is paused.
+pub fn checked_stream_url(
+    hash: &str,
+    file: &VideoFile,
+    cancelled: &std::sync::atomic::AtomicBool,
+    deadline: std::time::Instant,
+) -> Result<String, String> {
+    let engine = engine()?;
+    runtime()?.block_on(async {
+        let prepare = engine.play_url(hash, file);
+        tokio::pin!(prepare);
+        loop {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("Проверка отменена".into());
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(
+                    "Пока не удалось подготовить поток за 90 секунд. Повторите проверку позже."
+                        .into(),
+                );
+            }
+            tokio::select! {
+                result=&mut prepare => return result,
+                _=tokio::time::sleep(std::time::Duration::from_millis(100))=>{}
+            }
+        }
+    })
+}
+
+pub(crate) fn network_diagnostic(hash: &str) -> String {
+    torrent_diagnostics(hash)
+        .map(|stats| format_network_diagnostic(&stats))
+        .unwrap_or_default()
+}
+fn format_network_diagnostic(stats: &serde_json::Value) -> String {
+    let peers = &stats["live"]["snapshot"]["peer_stats"];
+    let seen = peers["seen"].as_u64().unwrap_or(0);
+    let live = peers["live"].as_u64().unwrap_or(0);
+    let bytes = stats["progress_bytes"].as_u64().unwrap_or(0);
+    let dht = stats["dht"]["routing_table_size"].as_u64().unwrap_or(0);
+    let mut text = format!(
+        "Найдено пиров: {seen}; соединений: {live}; получено: {} КиБ; узлов DHT: {dht}.",
+        bytes / 1024
+    );
+    if seen > 0 && live == 0 && bytes == 0 {
+        text.push_str(" Адреса пиров найдены, но соединения не установлены. Если включён VPN/TUN, проверьте его маршрут и поддержку P2P. Приложение не обходит VPN автоматически.");
+    }
+    text
+}
+#[cfg(test)]
+mod network_diagnostic_tests {
+    use super::*;
+    #[test]
+    fn distinguishes_peer_discovery_from_connections() {
+        let stats = serde_json::json!({"progress_bytes":0,"live":{"snapshot":{"peer_stats":{"seen":350,"live":0}}},"dht":{"routing_table_size":70}});
+        let text = format_network_diagnostic(&stats);
+        assert!(text.contains("VPN/TUN"));
+        assert!(text.contains("350"));
+        assert!(text.contains("70"));
+    }
+    #[test]
+    fn shutdown_cleanup_child() {
+        let Some(profile) = std::env::var_os("PC_SHUTDOWN_TEST_PROFILE") else {
+            return;
+        };
+        std::env::set_var("PIRATE_CINEMA_DATA_DIR", &profile);
+        health_version("").unwrap();
+        let profile = std::path::PathBuf::from(profile);
+        let payload = profile.join("rqbit/downloads/test-video.mkv");
+        std::fs::write(&payload, vec![7; 4096]).unwrap();
+        shutdown();
+        assert!(!payload.exists());
+        assert!(health_version("").is_err());
+    }
+
+    #[test]
+    fn shutdown_cleans_payload_and_prevents_restart() {
+        let root = std::env::temp_dir().join(format!("pc-shutdown-child-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "desktop_engine::tests::shutdown_cleanup_child",
+                "--nocapture",
+            ])
+            .env("PC_SHUTDOWN_TEST_PROFILE", &root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

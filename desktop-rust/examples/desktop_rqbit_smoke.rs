@@ -80,7 +80,10 @@ fn main() -> Result<(), String> {
         .read_json()
         .map_err(|error| error.to_string())?;
     let duration = probe["Duration"].as_f64().ok_or("Missing duration")?;
-    assert!(duration > 330.0);
+    assert!(
+        duration > 63.0,
+        "Fixture must include the 60-second seek target"
+    );
 
     let manifest = agent
         .get(&manifest_url)
@@ -156,7 +159,8 @@ fn main() -> Result<(), String> {
         Some(63)
     );
 
-    let race_url = format!("{base}/segment-000100.ts");
+    let race_index = (duration / 3.0).ceil() as usize - 1;
+    let race_url = format!("{base}/segment-{race_index:06}.ts");
     let race = std::thread::spawn(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(10)))

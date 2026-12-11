@@ -6,6 +6,8 @@ binary="${2:?application binary is required}"
 output="${3:?output directory is required}"
 linuxdeploy="${4:?linuxdeploy is required}"
 appimagetool="${5:?appimagetool is required}"
+runtime_args=()
+if [[ -n "${6:-}" ]]; then runtime_args=(--runtime-file "$6"); fi
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 appdir="$(mktemp -d)"
@@ -48,6 +50,6 @@ chmod 755 "$appdir/AppRun"
 
 APPIMAGE_EXTRACT_AND_RUN=1 \
 ARCH=x86_64 \
-"$appimagetool" \
+"$appimagetool" "${runtime_args[@]}" \
   "$appdir" \
   "$output/Pirate-Cinema-$version-x86_64.AppImage"

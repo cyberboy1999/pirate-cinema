@@ -1,15 +1,15 @@
 # Pirate Cinema
 
 <!-- DOWNLOAD_CENTER_START -->
-<p align="center"><a href="https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-desktop-mobile.svg"><img src="assets/readme/banner-desktop.svg" alt="Pirate Cinema — Desktop v0.9.1" width="38%"></picture></a><a href="https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-android-mobile.svg"><img src="assets/readme/banner-android.svg" alt="Pirate Cinema — Android v0.6.2" width="30%"></picture></a><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-art-mobile.svg"><img src="assets/readme/banner-art.svg" alt="Pirate Cinema ship mark" width="32%"></picture></p>
+<p align="center"><a href="https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.2"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-desktop-mobile.svg"><img src="assets/readme/banner-desktop.svg" alt="Pirate Cinema — Desktop v0.9.1" width="38%"></picture></a><a href="https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-android-mobile.svg"><img src="assets/readme/banner-android.svg" alt="Pirate Cinema — Android v0.6.2" width="30%"></picture></a><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-art-mobile.svg"><img src="assets/readme/banner-art.svg" alt="Pirate Cinema ship mark" width="32%"></picture></p>
 
 ## Download / Скачать
 
 Stable builds only · Только стабильные сборки.
 
-[<img src="assets/readme/download/desktop/generated-b8ee0487646ce078.svg" alt="Download Windows · x64 · Installer · EXE · 50.5 MiB · v0.9.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-Setup-0.9.1-win-x64.exe) [<img src="assets/readme/download/desktop/generated-0622a689677dd89e.svg" alt="Download Linux · x64 · Portable · APPIMAGE · 13.9 MiB · v0.9.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-0.9.1-x86_64.AppImage) [<img src="assets/readme/download/android/generated-95370c2e17c7cbd1.svg" alt="Download Android · ARM64 + ARMv7 · Application · APK · 78.5 MiB · v0.6.2" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.2/Pirate-Cinema-Android-0.6.2-arm32-arm64.apk)
+[<img src="assets/readme/download/desktop/generated-b8ee0487646ce078.svg" alt="Download Windows · x64 · Installer · EXE · 50.5 MiB · v0.9.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.2/Pirate-Cinema-Setup-0.9.2-win-x64.exe) [<img src="assets/readme/download/desktop/generated-0622a689677dd89e.svg" alt="Download Linux · x64 · Portable · APPIMAGE · 13.9 MiB · v0.9.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.2/Pirate-Cinema-0.9.2-x86_64.AppImage) [<img src="assets/readme/download/android/generated-95370c2e17c7cbd1.svg" alt="Download Android · ARM64 + ARMv7 · Application · APK · 78.5 MiB · v0.6.2" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.2/Pirate-Cinema-Android-0.6.2-arm32-arm64.apk)
 
-Desktop: [Releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1) · 2026-11-21<br>
+Desktop: [Releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.2) · 2026-11-21<br>
 Android: [Releases](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema-android) · [Changelog](https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2) · 2026-10-31
 
 [Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)
@@ -80,6 +80,8 @@ Windows-установщик включает FFmpeg и Visual C++ Runtime. Torr
 ### Linux AppImage
 
 AppImage содержит Pirate Cinema, а FFmpeg, GTK и WebKitGTK использует из системы. Перед первым запуском установите зависимости своей системы.
+
+Готовый Linux AppImage требует glibc 2.39 или новее (например Ubuntu 24.04+).
 
 Debian и Ubuntu:
 
@@ -194,6 +196,8 @@ Run `Pirate-Cinema-Setup-*-win-x64.exe`. It requires 64-bit Windows 10/11 and Mi
 #### Linux AppImage
 
 The AppImage contains Pirate Cinema and uses the system FFmpeg, GTK, and WebKitGTK. Install the runtime for your distribution before first launch.
+
+The prebuilt Linux AppImage requires glibc 2.39 or newer (for example Ubuntu 24.04+).
 
 Debian and Ubuntu:
 

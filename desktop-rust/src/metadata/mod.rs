@@ -42,10 +42,13 @@ impl MetadataManager {
         if matches!(&primary, Ok(Some(_))) || !matches!(media_type, MediaType::Series) {
             return primary;
         }
-        let query = catalog::title_candidates(title)
+        let mut query = catalog::title_candidates(title)
             .into_iter()
             .next()
             .unwrap_or_else(|| title.to_owned());
+        if let Some(year) = catalog::clean_title(title).1 {
+            query.push_str(&format!(" ({year})"));
+        }
         finish_lookup(primary, TvMazeProvider.search(&query, media_type))
     }
 }

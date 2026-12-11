@@ -61,6 +61,26 @@ fn reset_payload_cache(root: &Path) -> Result<std::path::PathBuf, String> {
     Ok(downloads)
 }
 
+pub fn cleanup_payload_cache(profile: &Path) -> Result<(), String> {
+    let root = profile.join("rqbit");
+    if std::fs::symlink_metadata(&root)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err("Папка librqbit не должна быть ссылкой".into());
+    }
+    let mut last_error = String::new();
+    for _ in 0..10 {
+        match reset_payload_cache(&root) {
+            Ok(_) => return Ok(()),
+            Err(error) => {
+                last_error = error;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    Err(last_error)
+}
 fn pause_saved_session(path: &Path) -> Result<(), String> {
     let input = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -323,6 +343,18 @@ impl Engine {
             .collect::<Vec<_>>();
         files.sort_by(|a, b| crate::natural_path_cmp(&a.path, &b.path));
         Ok(files)
+    }
+
+    pub fn diagnostics(&self, hash: &str) -> Result<serde_json::Value, String> {
+        let stats = self
+            .api
+            .api_stats_v1(Self::id(hash)?)
+            .map_err(|e| e.to_string())?;
+        let mut value = serde_json::to_value(stats).map_err(|e| e.to_string())?;
+        if let Ok(dht) = self.api.api_dht_stats() {
+            value["dht"] = serde_json::to_value(dht).map_err(|e| e.to_string())?;
+        }
+        Ok(value)
     }
 
     pub fn is_active(&self, hash: &str) -> Result<bool, String> {
@@ -689,5 +721,30 @@ mod tests {
         assert_eq!(result.len(), 2);
         assert_eq!(result[0].seeders, 12);
         assert!(search_index(b"invalid".as_slice(), &tokens("Тачки")).is_err());
+    }
+    #[test]
+    fn shutdown_cleanup_removes_payload_but_preserves_session_and_history() {
+        let root = std::env::temp_dir().join(format!("pc-shutdown-cache-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("rqbit/downloads/hash")).unwrap();
+        std::fs::create_dir_all(root.join("rqbit/session")).unwrap();
+        std::fs::write(root.join("rqbit/downloads/hash/video.mkv"), vec![1; 1024]).unwrap();
+        std::fs::write(root.join("rqbit/session/session.json"), b"session").unwrap();
+        std::fs::write(root.join("history.sqlite"), b"history").unwrap();
+        cleanup_payload_cache(&root).unwrap();
+        assert_eq!(
+            std::fs::read_dir(root.join("rqbit/downloads"))
+                .unwrap()
+                .count(),
+            0
+        );
+        assert_eq!(
+            std::fs::read(root.join("history.sqlite")).unwrap(),
+            b"history"
+        );
+        assert_eq!(
+            std::fs::read(root.join("rqbit/session/session.json")).unwrap(),
+            b"session"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

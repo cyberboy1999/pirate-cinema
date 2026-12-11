@@ -6,6 +6,17 @@ use std::time::Duration;
 
 pub struct TvMazeProvider;
 
+fn matches_release(query: &str, wanted_year: Option<i64>, show: &Value) -> bool {
+    let name = show.get("name").and_then(Value::as_str).unwrap_or("");
+    let year = show
+        .get("premiered")
+        .and_then(Value::as_str)
+        .and_then(|date| date.get(..4))
+        .and_then(|year| year.parse::<i64>().ok());
+    crate::catalog::title_matches(query, name)
+        && !wanted_year.is_some_and(|wanted| year.is_some_and(|found| (found - wanted).abs() > 1))
+}
+
 fn strip_html(value: &str) -> String {
     let mut output = String::new();
     let mut tag = false;
@@ -33,6 +44,7 @@ impl MetadataProvider for TvMazeProvider {
         if !matches!(media_type, MediaType::Series) {
             return Ok(None);
         }
+        let (query, wanted_year) = crate::catalog::clean_title(query);
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(5)))
             .user_agent("PirateCinema-Rust metadata")
@@ -41,7 +53,7 @@ impl MetadataProvider for TvMazeProvider {
         let mut response = agent
             .get(format!(
                 "https://api.tvmaze.com/search/shows?q={}",
-                url_encode(query)
+                url_encode(&query)
             ))
             .call()
             .map_err(|error| error.to_string())?;
@@ -53,10 +65,9 @@ impl MetadataProvider for TvMazeProvider {
             .map_err(|error| error.to_string())?;
         let value: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
         let Some(show) = value.as_array().and_then(|rows| {
-            rows.iter().filter_map(|row| row.get("show")).find(|show| {
-                let name = show.get("name").and_then(Value::as_str).unwrap_or("");
-                crate::catalog::title_matches(query, name)
-            })
+            rows.iter()
+                .filter_map(|row| row.get("show"))
+                .find(|show| matches_release(&query, wanted_year, show))
         }) else {
             return Ok(None);
         };
@@ -120,7 +131,14 @@ fn url_encode(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_html;
+    use super::{matches_release, strip_html};
+    #[test]
+    fn rejects_same_title_from_another_release_year() {
+        let show = serde_json::json!({"name":"Utopia", "premiered":"2013-01-15"});
+        assert!(matches_release("Utopia", Some(2013), &show));
+        assert!(!matches_release("Utopia", Some(2020), &show));
+        assert!(matches_release("Utopia", None, &show));
+    }
     #[test]
     fn strips_html() {
         assert_eq!(strip_html("<p>One &amp; <b>two</b></p>"), "One & two");
