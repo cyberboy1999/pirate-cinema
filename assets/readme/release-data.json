@@ -24,29 +24,29 @@
       "assets": [
         {
           "architecture": "x64",
-          "downloads": 12,
+          "downloads": 0,
           "format": "EXE",
-          "name": "Pirate-Cinema-Setup-0.9.1-win-x64.exe",
+          "name": "Pirate-Cinema-Setup-0.9.2-win-x64.exe",
           "platform": "Windows",
-          "size": 52943863,
+          "size": 52957821,
           "type": "Installer",
-          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-Setup-0.9.1-win-x64.exe"
+          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.2/Pirate-Cinema-Setup-0.9.2-win-x64.exe"
         },
         {
           "architecture": "x64",
-          "downloads": 4,
+          "downloads": 0,
           "format": "APPIMAGE",
-          "name": "Pirate-Cinema-0.9.1-x86_64.AppImage",
+          "name": "Pirate-Cinema-0.9.2-x86_64.AppImage",
           "platform": "Linux",
-          "size": 14526968,
+          "size": 14330360,
           "type": "Portable",
-          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.1/Pirate-Cinema-0.9.1-x86_64.AppImage"
+          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v0.9.2/Pirate-Cinema-0.9.2-x86_64.AppImage"
         }
       ],
-      "date": "2026-11-21",
-      "name": "Pirate Cinema 0.9.1",
-      "tag": "v0.9.1",
-      "url": "https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.1"
+      "date": "2026-12-11",
+      "name": "Pirate Cinema 0.9.2",
+      "tag": "v0.9.2",
+      "url": "https://github.com/cyberboy1999/pirate-cinema/releases/tag/v0.9.2"
     }
   }
 }
