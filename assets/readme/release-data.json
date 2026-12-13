@@ -4,19 +4,19 @@
       "assets": [
         {
           "architecture": "ARM64 + ARMv7",
-          "downloads": 6,
+          "downloads": 1,
           "format": "APK",
-          "name": "Pirate-Cinema-Android-0.6.2-arm32-arm64.apk",
+          "name": "Pirate-Cinema-Android-0.6.3-arm32-arm64.apk",
           "platform": "Android",
-          "size": 82292045,
+          "size": 39174601,
           "type": "Application",
-          "url": "https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.2/Pirate-Cinema-Android-0.6.2-arm32-arm64.apk"
+          "url": "https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.3/Pirate-Cinema-Android-0.6.3-arm32-arm64.apk"
         }
       ],
-      "date": "2026-10-31",
-      "name": "Pirate Cinema Android 0.6.2",
-      "tag": "v0.6.2",
-      "url": "https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.2"
+      "date": "2026-12-12",
+      "name": "Pirate Cinema Android 0.6.3",
+      "tag": "v0.6.3",
+      "url": "https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.3"
     }
   },
   "desktop": {
