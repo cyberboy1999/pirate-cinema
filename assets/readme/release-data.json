@@ -4,7 +4,7 @@
       "assets": [
         {
           "architecture": "ARM64 + ARMv7",
-          "downloads": 1,
+          "downloads": 2,
           "format": "APK",
           "name": "Pirate-Cinema-Android-0.6.3-arm32-arm64.apk",
           "platform": "Android",
