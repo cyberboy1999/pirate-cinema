@@ -327,6 +327,7 @@ pub fn Welcome(on_complete: EventHandler<Preferences>) -> Element {
             torznab_api_key: initial.torznab_api_key.clone(),
             close_to_tray: initial.close_to_tray,
             cover_mode: initial.cover_mode,
+            buffer_limit_mib: initial.buffer_limit_mib,
         });
     };
     let title = if english() {
@@ -350,7 +351,7 @@ pub fn Welcome(on_complete: EventHandler<Preferences>) -> Element {
                 p { "{description}" }
                 ul { class: "welcome-points",
                     li { Icon { name: "database", size: 16 } span { if english() { "History and posters stay in local SQLite" } else { "История и постеры — в локальной SQLite" } } }
-                    li { Icon { name: "film", size: 16 } span { if english() { "Embedded librqbit, no second server" } else { "Встроенный librqbit без второго сервера" } } }
+                    li { Icon { name: "film", size: 16 } span { if english() { "Embedded FX-Torrent, no second server" } else { "Встроенный FX-Torrent без второго сервера" } } }
                     li { Icon { name: "monitor", size: 16 } span { if english() { "ArtPlayer plays inside the app" } else { "ArtPlayer воспроизводит прямо в приложении" } } }
                 }
             }
@@ -1703,6 +1704,8 @@ pub fn Settings(
     let mut torznab_url = use_signal(|| initial.torznab_url.clone());
     let mut torznab_api_key = use_signal(|| initial.torznab_api_key.clone());
     let mut close_to_tray = use_signal(|| initial.close_to_tray);
+    let mut buffer_limit_mib = use_signal(|| initial.buffer_limit_mib);
+    let mut buffer_stats = use_signal(pirate_cinema_core::desktop_engine::buffer_status);
     let mut status = use_signal(String::new);
     let mut diagnostics = use_signal(Vec::<String>::new);
     let mut maintenance_busy = use_signal(|| false);
@@ -1721,7 +1724,10 @@ pub fn Settings(
             torznab_api_key: torznab_api_key(),
             close_to_tray: close_to_tray(),
             cover_mode: cover_mode(),
+            buffer_limit_mib: settings::clamp_buffer_limit_mib(buffer_limit_mib()),
         };
+        let applied = pirate_cinema_core::desktop_engine::set_buffer_limit_mib(next.buffer_limit_mib);
+        buffer_limit_mib.set(applied);
         status.set(
             match settings_path().and_then(|path| settings::save_preferences(&path, &next)) {
                 Ok(()) => language()
@@ -1730,7 +1736,17 @@ pub fn Settings(
                 Err(error) => error,
             },
         );
+        buffer_stats.set(pirate_cinema_core::desktop_engine::buffer_status());
     };
+    use_future(move || async move {
+        loop {
+            let stats = tokio::task::spawn_blocking(pirate_cinema_core::desktop_engine::buffer_status)
+                .await
+                .unwrap_or_else(|_| pirate_cinema_core::desktop_engine::buffer_status());
+            buffer_stats.set(stats);
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    });
     let run_diagnostics = move |_| {
         if maintenance_busy() {
             return;
@@ -1899,7 +1915,7 @@ pub fn Settings(
                                 div { class: "meta-row",
                                     span { class: "meta-pill", "ArtPlayer" }
                                     span { class: "meta-pill", "hls.js" }
-                                    span { class: "meta-pill", "librqbit" }
+                                    span { class: "meta-pill", "FX-Torrent 0.10.3" }
                                     span { class: "meta-pill", "SQLite" }
                                 }
                                 p { class: "hint", {language().pick("Плеер открывается внутри приложения. Полноэкранный режим можно завершить здесь, если окно осталось на другом мониторе.", "Playback runs inside the app. End fullscreen here if the window stayed on another display.")} }
@@ -1941,6 +1957,21 @@ pub fn Settings(
                                         if cover_mode() == CoverMode::Poster { Icon { name: "check", size: 15 } }
                                     }
                                 }
+                            }
+                            section { class: "settings-card",
+                                h2 { {language().pick("RAM-буфер потока", "Streaming RAM buffer")} }
+                                div { class: "settings-facts",
+                                    article { span { {language().pick("Занято", "In use")} } strong { {format!("{:.1} МиБ", buffer_stats()["used_bytes"].as_u64().unwrap_or(0) as f64 / 1048576.0)} } small { {format!("из {:.0} МиБ", buffer_stats()["limit_bytes"].as_u64().unwrap_or(0) as f64 / 1048576.0)} } }
+                                    article { span { {language().pick("Свободно", "Headroom")} } strong { {format!("{:.1} МиБ", buffer_stats()["headroom_bytes"].as_u64().unwrap_or(0) as f64 / 1048576.0)} } small { {language().pick("общий лимит", "shared cap")} } }
+                                    article { span { {language().pick("Приём", "Receive")} } strong { {format!("{:.1} МиБ/с", buffer_stats()["speed_bytes_per_sec"].as_f64().unwrap_or(0.0) / 1048576.0)} } small { {format!("{} сесс.", buffer_stats()["sessions"].as_u64().unwrap_or(0))} } }
+                                    article { span { {language().pick("Плеер", "Player")} } strong { if buffer_stats()["sessions"].as_u64().unwrap_or(0) > 0 { {language().pick("воспроизведение", "playing")} } else { {language().pick("ожидание", "idle")} } } small { {format!("{} HLS-сегм.", buffer_stats()["hls_segments"].as_u64().unwrap_or(0))} } }
+                                }
+                                div { class: "settings-grid",
+                                    label { class: "field-label", {language().pick("Лимит RAM, МиБ (не более 1536)", "RAM limit, MiB (max 1536)")}
+                                        input { class: "text-input", r#type: "number", min: "16", max: "1536", value: "{buffer_limit_mib()}", oninput: move |event| buffer_limit_mib.set(event.value().parse::<u32>().unwrap_or(1536)) }
+                                    }
+                                }
+                                p { class: "hint", {language().pick("Буфер общий для всех сессий и HLS-сегментов; при заполнении старые просмотренные куски вытесняются, а данные, которые читает плеер, не удаляются.", "The buffer is shared by all sessions and HLS segments; watched pieces are evicted under pressure, never data being read by the player.")} }
                             }
                             section { class: "settings-card",
                                 h2 { {language().pick("Локальность", "Local by default")} }
@@ -1992,7 +2023,7 @@ pub fn Settings(
                                 div { class: "settings-facts",
                                     article { span { {language().pick("Карточек", "Titles")} } strong { "{card_count}" } small { {language().pick("Локальная SQLite", "Local SQLite")} } }
                                     article { span { {language().pick("В истории", "In history")} } strong { "{recent_count}" } small { {language().pick("Продолжить просмотр", "Continue watching")} } }
-                                    article { span { {language().pick("Торрентов", "Torrents")} } strong { "{torrent_count}" } small { "librqbit" } }
+                                    article { span { {language().pick("Торрентов", "Torrents")} } strong { "{torrent_count}" } small { "FX-Torrent" } }
                                 }
                                 div { class: "heading-actions",
                                     button { class: "button primary", disabled: busy(), onclick: move |event| on_sync.call(event), Icon { name: "refresh", size: 15 } {language().pick("Обновить описания и постеры", "Refresh descriptions and posters")} }
@@ -2025,14 +2056,14 @@ pub fn Settings(
                                 }
                                 p { class: "privacy-note", {language().pick("Локальная медиатека с встроенным торрент-движком, HLS-мостом и ArtPlayer. Без аккаунта, облачной библиотеки и телеметрии.", "A local library with an embedded torrent engine, HLS bridge, and ArtPlayer. No account, cloud library, or telemetry.")} }
                                 div { class: "meta-row",
-                                    span { class: "meta-pill", "librqbit {engine_version}" }
+                                    span { class: "meta-pill", "FX-Torrent {engine_version}" }
                                     span { class: if engine_online { "meta-pill accent" } else { "meta-pill" }, if engine_online { {language().pick("Движок работает", "Engine online")} } else { {language().pick("Движок недоступен", "Engine offline")} } }
                                 }
                             }
                             section { class: "settings-card",
                                 h2 { {language().pick("Компоненты", "Components")} }
                                 div { class: "settings-facts",
-                                    article { span { "Engine" } strong { "librqbit" } small { {language().pick("Встроенный", "Embedded")} } }
+                                    article { span { "Engine" } strong { "FX-Torrent 0.10.3" } small { {language().pick("Встроенный", "Embedded")} } }
                                     article { span { "Player" } strong { "ArtPlayer" } small { "hls.js · FFmpeg" } }
                                     article { span { "Storage" } strong { "SQLite" } small { {language().pick("История и метаданные", "History and metadata")} } }
                                 }

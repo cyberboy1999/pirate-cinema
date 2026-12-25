@@ -1,61 +1,14 @@
 //! Synchronous desktop boundary around the shared asynchronous engine.
 //! All calls are made from blocking workers; the engine owns a separate runtime.
-use crate::{embedded::Engine, magnet_info_hash, AddResult, SearchResult, Torrent, VideoFile};
+use crate::{magnet_info_hash, AddResult, SearchResult, Torrent, VideoFile};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::OnceLock,
 };
 
 static ENGINE_SHUTTING_DOWN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-static ENGINE: Mutex<Option<Arc<Engine>>> = Mutex::new(None);
-static STREAMS: std::sync::LazyLock<Mutex<std::collections::HashMap<String, usize>>> =
-    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
-
-/// Keeps a chosen swarm live while the local ArtPlayer HLS bridge needs it.
-pub struct StreamLease(String);
-impl StreamLease {
-    pub fn new(hash: &str) -> Result<Self, String> {
-        let hash = crate::normalize_info_hash(hash).ok_or("Некорректная раздача")?;
-        *STREAMS
-            .lock()
-            .map_err(|_| "Состояние потоков повреждено")?
-            .entry(hash.clone())
-            .or_default() += 1;
-        Ok(Self(hash))
-    }
-}
-impl Drop for StreamLease {
-    fn drop(&mut self) {
-        let hash = self.0.clone();
-        let cleanup_hash = hash.clone();
-        // Drop can run in the UI runtime. Complete pause on a dedicated OS thread.
-        let thread = std::thread::spawn(move || {
-            let Ok(mut streams) = STREAMS.lock() else {
-                return;
-            };
-            let Some(count) = streams.get_mut(&hash) else {
-                return;
-            };
-            *count = count.saturating_sub(1);
-            if *count != 0 {
-                return;
-            }
-            streams.remove(&hash);
-            // Keep the lease lock until discarded, so a new lease cannot race late cleanup.
-            let active = ENGINE.lock().ok().and_then(|engine| engine.clone());
-            if let (Some(engine), Some(runtime)) = (active, RUNTIME.get()) {
-                if let Err(error) = runtime.block_on(engine.clear_payload(&hash)) {
-                    eprintln!("Не удалось очистить буфер раздачи {hash}: {error}");
-                }
-            }
-        });
-        if thread.join().is_err() {
-            eprintln!("Не удалось завершить очистку буфера раздачи {cleanup_hash}");
-        }
-    }
-}
 
 fn catalog() -> Result<rusqlite::Connection, String> {
     catalog_at(&profile_dir()?.join("history.sqlite"))
@@ -85,7 +38,7 @@ pub(crate) fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
     }
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let _ = RUNTIME.set(runtime);
-    RUNTIME.get().ok_or("Runtime librqbit недоступен".into())
+    RUNTIME.get().ok_or("Runtime torrent-движка недоступен".into())
 }
 
 pub fn profile_dir() -> Result<PathBuf, String> {
@@ -116,36 +69,18 @@ pub fn default_data_dir() -> Result<PathBuf, String> {
     Ok(profile_dir()?.join("rqbit"))
 }
 
-fn engine() -> Result<Arc<Engine>, String> {
-    let mut engine = ENGINE.lock().map_err(|_| "Состояние librqbit повреждено")?;
+pub fn health_version(_: &str) -> Result<String, String> {
     if ENGINE_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
         return Err("Приложение завершает работу".into());
     }
-    if let Some(engine) = engine.as_ref() {
-        return Ok(engine.clone());
-    }
-    let started = runtime()?.block_on(Engine::start(&profile_dir()?))?;
-    *engine = Some(started.clone());
-    Ok(started)
-}
-
-pub fn health_version(_: &str) -> Result<String, String> {
-    if engine()?.healthy() {
-        Ok(librqbit::version().into())
-    } else {
-        Err("Локальный поток librqbit остановлен".into())
-    }
+    runtime()?;
+    Ok("FX-Torrent 0.10.3".into())
 }
 pub fn read_library(endpoint: &str) -> Result<(String, Vec<Torrent>), String> {
     let version = health_version(endpoint)?;
-    let db = catalog()?;
-    for torrent in engine()?.list() {
-        db.execute(
-            "INSERT OR IGNORE INTO engine_library(hash,title) VALUES(?1,?2)",
-            (&torrent.hash, &torrent.title),
-        )
-        .map_err(|e| e.to_string())?;
-    }
+    let mut db = catalog()?;
+    crate::fx_catalog::import_legacy_library(&mut db, &profile_dir()?)
+        .map_err(|error| error.to_string())?;
     let mut query = db
         .prepare("SELECT hash,title FROM engine_library ORDER BY rowid DESC")
         .map_err(|e| e.to_string())?;
@@ -162,18 +97,52 @@ pub fn read_library(endpoint: &str) -> Result<(String, Vec<Torrent>), String> {
     Ok((version, torrents))
 }
 pub fn torrent_video_files(_: &str, hash: &str) -> Result<Vec<VideoFile>, String> {
-    let engine = engine()?;
-    if !engine.list().iter().any(|item| item.hash == hash) {
-        let hash = crate::normalize_info_hash(hash).ok_or("Некорректная раздача")?;
-        runtime()?.block_on(engine.add(&format!("magnet:?xt=urn:btih:{hash}")))?;
-    }
-    engine.files(hash)
+    Ok(fx_metadata(hash, None)?.files())
 }
 pub fn stream_url(_: &str, hash: &str, file: &VideoFile) -> Result<String, String> {
-    runtime()?.block_on(engine()?.play_url(hash, file))
+    open_playback(hash, file).map(|playback| playback.url)
+}
+
+pub(crate) struct PlaybackSource {
+    pub(crate) url: String,
+    _playback: crate::fx_stream::Playback,
+}
+
+
+
+fn fx_metadata(hash: &str, magnet: Option<&str>) -> Result<crate::fx_catalog::Metadata, String> {
+    use crate::fx_catalog::{self, Metadata};
+    let db = catalog()?;
+    fx_catalog::create_table(&db).map_err(|error| error.to_string())?;
+    if let Some(metadata) = fx_catalog::load(&db, hash).map_err(|error| error.to_string())? {
+        return Ok(metadata);
+    }
+    let fallback = format!("magnet:?xt=urn:btih:{hash}");
+    let bytes = runtime()?
+        .block_on(crate::fx_stream::resolve_magnet(
+            magnet.unwrap_or(&fallback),
+        ))
+        .map_err(|error| format!("fx-torrent: {error:#}"))?;
+    let metadata = Metadata::parse(bytes).map_err(|error| error.to_string())?;
+    if metadata.hash != hash {
+        return Err("fx-torrent: хэш метаданных не совпадает с magnet".into());
+    }
+    fx_catalog::store(&db, &metadata).map_err(|error| error.to_string())?;
+    Ok(metadata)
+}
+
+pub(crate) fn open_playback(hash: &str, file: &VideoFile) -> Result<PlaybackSource, String> {
+    let metadata = fx_metadata(hash, None)?;
+    let playback = runtime()?
+        .block_on(metadata.playback(file))
+        .map_err(|error| format!("fx-torrent: {error:#}"))?;
+    Ok(PlaybackSource {
+        url: playback.url.clone(),
+        _playback: playback,
+    })
 }
 pub fn is_active(hash: &str) -> Result<bool, String> {
-    engine()?.is_active(hash)
+    Ok(crate::fx_stream::is_active(hash))
 }
 pub fn add_magnet(_: &str, magnet: &str, title: &str) -> Result<AddResult, String> {
     if magnet.starts_with("http://") || magnet.starts_with("https://") {
@@ -197,24 +166,21 @@ pub fn add_magnet(_: &str, magnet: &str, title: &str) -> Result<AddResult, Strin
             .limit(8 * 1024 * 1024)
             .read_to_vec()
             .map_err(|_| "Torznab: ошибка чтения torrent")?;
-        let hash = librqbit::torrent_from_bytes(&bytes)
-            .map_err(|_| "Torznab вернул некорректный torrent")?
-            .info_hash
-            .as_string();
-        let engine = engine()?;
-        let already_exists = engine.list().iter().any(|item| item.hash == hash);
-        runtime()?.block_on(engine.add_torrent_file(bytes))?;
-        catalog()?.execute("INSERT INTO engine_library(hash,title) VALUES(?1,?2) ON CONFLICT(hash) DO UPDATE SET title=excluded.title", (&hash, title)).map_err(|e| e.to_string())?;
+        let db = catalog()?;
+        let metadata =
+            crate::fx_catalog::Metadata::parse(bytes).map_err(|error| error.to_string())?;
+        let already_exists = fx_library_contains(&db, &metadata.hash)?;
+        let hash = save_fx_torrent(db, metadata, title, true)?;
         return Ok(AddResult {
             hash,
             already_exists,
         });
     }
     let hash = magnet_info_hash(magnet).ok_or("Нужна корректная magnet-ссылка")?;
-    let engine = engine()?;
-    let already_exists = engine.list().iter().any(|item| item.hash == hash);
-    runtime()?.block_on(engine.add(magnet))?;
-    catalog()?.execute("INSERT INTO engine_library(hash,title) VALUES(?1,?2) ON CONFLICT(hash) DO UPDATE SET title=excluded.title", (&hash, title)).map_err(|e| e.to_string())?;
+    let db = catalog()?;
+    let already_exists = fx_library_contains(&db, &hash)?;
+    let metadata = fx_metadata(&hash, Some(magnet))?;
+    let hash = save_fx_torrent(db, metadata, title, true)?;
     Ok(AddResult {
         hash,
         already_exists,
@@ -229,24 +195,53 @@ pub fn import_torrent_file(path: &Path, title: &str) -> Result<String, String> {
         .take(8 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    let hash = runtime()?.block_on(engine()?.add_torrent_file(bytes))?;
-    catalog()?
-        .execute(
-            "INSERT OR IGNORE INTO engine_library(hash,title) VALUES(?1,?2)",
-            (&hash, title),
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(hash)
+    let metadata =
+        crate::fx_catalog::Metadata::parse(bytes).map_err(|error| error.to_string())?;
+    save_fx_torrent(catalog()?, metadata, title, false)
 }
 pub fn remove_torrent(_: &str, hash: &str) -> Result<(), String> {
-    let engine = engine()?;
-    if engine.list().iter().any(|item| item.hash == hash) {
-        runtime()?.block_on(engine.remove(hash))?;
+    let mut db = catalog()?;
+    crate::fx_catalog::create_table(&db).map_err(|error| error.to_string())?;
+    let transaction = db.transaction().map_err(|error| error.to_string())?;
+    for sql in [
+        "DELETE FROM fx_torrent_metadata WHERE hash=?1",
+        "DELETE FROM engine_library WHERE hash=?1",
+    ] {
+        transaction
+            .execute(sql, [hash])
+            .map_err(|error| error.to_string())?;
     }
-    catalog()?
-        .execute("DELETE FROM engine_library WHERE hash=?1", [hash])
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    transaction.commit().map_err(|error| error.to_string())
+}
+
+fn fx_library_contains(db: &rusqlite::Connection, hash: &str) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM engine_library WHERE hash=?1)",
+        [hash],
+        |row| row.get(0),
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn save_fx_torrent(
+    mut db: rusqlite::Connection,
+    metadata: crate::fx_catalog::Metadata,
+    title: &str,
+    update_title: bool,
+) -> Result<String, String> {
+    crate::fx_catalog::create_table(&db).map_err(|error| error.to_string())?;
+    let transaction = db.transaction().map_err(|error| error.to_string())?;
+    crate::fx_catalog::store(&transaction, &metadata).map_err(|error| error.to_string())?;
+    let sql = if update_title {
+        "INSERT INTO engine_library(hash,title) VALUES(?1,?2) ON CONFLICT(hash) DO UPDATE SET title=excluded.title"
+    } else {
+        "INSERT OR IGNORE INTO engine_library(hash,title) VALUES(?1,?2)"
+    };
+    transaction
+        .execute(sql, (&metadata.hash, title))
+        .map_err(|error| error.to_string())?;
+    transaction.commit().map_err(|error| error.to_string())?;
+    Ok(metadata.hash)
 }
 pub fn search_all_sources(
     _: &str,
@@ -307,24 +302,9 @@ pub fn search_all_sources(
     Ok(found)
 }
 pub fn shutdown() {
-    // Drop all session handles before removing files, including on Windows.
-    if let Ok(mut state) = ENGINE.lock() {
-        ENGINE_SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Release);
-        if let Some(engine) = state.take() {
-            if let Some(runtime) = RUNTIME.get() {
-                let cleanup = std::thread::spawn(move || {
-                    runtime.block_on(engine.stop());
-                    drop(engine);
-                    if let Ok(profile) = profile_dir() {
-                        if let Err(error) = crate::embedded::cleanup_payload_cache(&profile) {
-                            eprintln!("Не удалось очистить буфер librqbit: {error}");
-                        }
-                    }
-                });
-                let _ = cleanup.join();
-            }
-        }
-    }
+    ENGINE_SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Release);
+    crate::fx_stream::shutdown();
+    // Legacy librqbit data under <profile>/rqbit is intentionally preserved.
 }
 fn encode(value: &str) -> String {
     value
@@ -684,6 +664,64 @@ fn parse_torznab(body: &str) -> Result<Vec<SearchResult>, String> {
     Ok(found)
 }
 
+/// Live summary of bounded RAM buffers for the player/diagnostics UI.
+pub fn ram_stats() -> serde_json::Value {
+    crate::fx_stream::stats_json()
+}
+
+pub fn hls_stats() -> serde_json::Value {
+    crate::web_stream::ram_stats()
+}
+
+pub fn network_diagnostic(_hash: &str) -> String {
+    let stats = ram_stats();
+    let used = stats["used_bytes"].as_u64().unwrap_or(0);
+    let limit = stats["limit_bytes"].as_u64().unwrap_or(0);
+    format!(
+        "fx-torrent: RAM-буфер {:.1} / {:.1} МиБ, сессий: {}",
+        used as f64 / 1048576.0,
+        limit as f64 / 1048576.0,
+        stats["sessions"].as_u64().unwrap_or(0)
+    )
+}
+
+/// Applies the user buffer limit (clamped to the agreed 1536 MiB cap).
+pub fn set_buffer_limit_mib(mib: u32) -> u32 {
+    let clamped = crate::settings::clamp_buffer_limit_mib(mib);
+    crate::ram_budget::set_limit_bytes(clamped as usize * crate::ram_budget::MIB);
+    clamped
+}
+
+/// Combined live buffer status for UI and diagnostics. All bytes are charged
+/// to the single process-wide ledger, so `used_bytes` never exceeds the cap.
+pub fn buffer_status() -> serde_json::Value {
+    let fx = ram_stats();
+    let hls = hls_stats();
+    let sessions = fx["sessions"].as_u64().unwrap_or(0);
+    let hls_segments = hls["segments"].as_u64().unwrap_or(0);
+    let used = crate::ram_budget::used_bytes() as u64;
+    let limit = crate::ram_budget::limit_bytes() as u64;
+    let headroom = crate::ram_budget::headroom_bytes() as u64;
+    let playing = sessions > 0;
+    serde_json::json!({
+        "used_bytes": used,
+        "limit_bytes": limit,
+        "headroom_bytes": headroom,
+        "hard_limit_bytes": crate::ram_budget::HARD_LIMIT_BYTES as u64,
+        "peak_bytes": crate::ram_budget::peak_bytes() as u64,
+        "torrent_used_bytes": fx["torrent_pages_bytes"].as_u64().unwrap_or(0),
+        "torrent_reserved_bytes": fx["torrent_reserved_bytes"].as_u64().unwrap_or(0),
+        "arena_bytes": fx["arena_bytes"].as_u64().unwrap_or(0),
+        "hls_used_bytes": hls["used_bytes"].as_u64().unwrap_or(0),
+        "speed_bytes_per_sec": fx["speed_bytes_per_sec"].as_f64().unwrap_or(0.0),
+        "evictions": fx["evictions"].as_u64().unwrap_or(0),
+        "sessions": sessions,
+        "hls_segments": hls_segments,
+        "playback_status": if playing { "playing" } else { "idle" },
+        "headroom_reserve_bytes": crate::ram_budget::HEADROOM_BYTES as u64,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -782,103 +820,5 @@ mod tests {
         let found = parse_torznab(xml).unwrap();
         assert_eq!(found[0].size, "2.00 GiB");
         assert_eq!(found[1].size, "100.0 MiB");
-    }
-}
-
-pub fn torrent_diagnostics(hash: &str) -> Result<serde_json::Value, String> {
-    engine()?.diagnostics(hash)
-}
-
-/// Cancellable preparation for a diagnostics operation; dropping the future is
-/// followed by the caller's StreamLease cleanup, so the swarm is paused.
-pub fn checked_stream_url(
-    hash: &str,
-    file: &VideoFile,
-    cancelled: &std::sync::atomic::AtomicBool,
-    deadline: std::time::Instant,
-) -> Result<String, String> {
-    let engine = engine()?;
-    runtime()?.block_on(async {
-        let prepare = engine.play_url(hash, file);
-        tokio::pin!(prepare);
-        loop {
-            if cancelled.load(std::sync::atomic::Ordering::Acquire) {
-                return Err("Проверка отменена".into());
-            }
-            if std::time::Instant::now() >= deadline {
-                return Err(
-                    "Пока не удалось подготовить поток за 90 секунд. Повторите проверку позже."
-                        .into(),
-                );
-            }
-            tokio::select! {
-                result=&mut prepare => return result,
-                _=tokio::time::sleep(std::time::Duration::from_millis(100))=>{}
-            }
-        }
-    })
-}
-
-pub(crate) fn network_diagnostic(hash: &str) -> String {
-    torrent_diagnostics(hash)
-        .map(|stats| format_network_diagnostic(&stats))
-        .unwrap_or_default()
-}
-fn format_network_diagnostic(stats: &serde_json::Value) -> String {
-    let peers = &stats["live"]["snapshot"]["peer_stats"];
-    let seen = peers["seen"].as_u64().unwrap_or(0);
-    let live = peers["live"].as_u64().unwrap_or(0);
-    let bytes = stats["progress_bytes"].as_u64().unwrap_or(0);
-    let dht = stats["dht"]["routing_table_size"].as_u64().unwrap_or(0);
-    let mut text = format!(
-        "Найдено пиров: {seen}; соединений: {live}; получено: {} КиБ; узлов DHT: {dht}.",
-        bytes / 1024
-    );
-    if seen > 0 && live == 0 && bytes == 0 {
-        text.push_str(" Адреса пиров найдены, но соединения не установлены. Если включён VPN/TUN, проверьте его маршрут и поддержку P2P. Приложение не обходит VPN автоматически.");
-    }
-    text
-}
-#[cfg(test)]
-mod network_diagnostic_tests {
-    use super::*;
-    #[test]
-    fn distinguishes_peer_discovery_from_connections() {
-        let stats = serde_json::json!({"progress_bytes":0,"live":{"snapshot":{"peer_stats":{"seen":350,"live":0}}},"dht":{"routing_table_size":70}});
-        let text = format_network_diagnostic(&stats);
-        assert!(text.contains("VPN/TUN"));
-        assert!(text.contains("350"));
-        assert!(text.contains("70"));
-    }
-    #[test]
-    fn shutdown_cleanup_child() {
-        let Some(profile) = std::env::var_os("PC_SHUTDOWN_TEST_PROFILE") else {
-            return;
-        };
-        std::env::set_var("PIRATE_CINEMA_DATA_DIR", &profile);
-        health_version("").unwrap();
-        let profile = std::path::PathBuf::from(profile);
-        let payload = profile.join("rqbit/downloads/test-video.mkv");
-        std::fs::write(&payload, vec![7; 4096]).unwrap();
-        shutdown();
-        assert!(!payload.exists());
-        assert!(health_version("").is_err());
-    }
-
-    #[test]
-    fn shutdown_cleans_payload_and_prevents_restart() {
-        let root = std::env::temp_dir().join(format!("pc-shutdown-child-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "desktop_engine::tests::shutdown_cleanup_child",
-                "--nocapture",
-            ])
-            .env("PC_SHUTDOWN_TEST_PROFILE", &root)
-            .status()
-            .unwrap();
-        assert!(status.success());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -36,35 +36,20 @@ pub fn run(hash: &str, file: &VideoFile, check: &Check) -> Result<String, String
     if check.cancelled.load(Ordering::Acquire) {
         return Err("Проверка отменена".into());
     }
-    if desktop_engine::is_active(hash)? {
+    if web_stream::has_playback(hash) {
         return Err("Сначала закройте воспроизведение этой раздачи".into());
     }
     web_stream::executable()?;
-    check.update("Получение данных выбранного файла…");
-    let _lease = desktop_engine::StreamLease::new(hash)?;
-    let source = desktop_engine::checked_stream_url(
-        hash,
-        file,
-        &check.cancelled,
-        started + Duration::from_secs(90),
-    )?;
-    if check.cancelled.load(Ordering::Acquire) {
-        return Err("Проверка отменена".into());
-    }
-    let report = check_source(&source, check, started).map_err(|error| {
-        if check.cancelled.load(Ordering::Acquire) {
-            error
-        } else {
-            format!("{error}\n{}", desktop_engine::network_diagnostic(hash))
-        }
-    })?;
-    let stats = desktop_engine::torrent_diagnostics(hash)?;
-    let live = &stats["live"]["snapshot"];
-    let peers = live["peer_stats"]["seen"].as_u64().unwrap_or(0);
-    let bytes = stats["progress_bytes"].as_u64().unwrap_or(0);
+    check.update("Получение данных выбранного файла через fx-torrent…");
+    let source = desktop_engine::open_playback(hash, file)?;
+    let report = check_source(&source.url, check, started)?;
+    let stats = desktop_engine::ram_stats();
+    let used = stats["used_bytes"].as_u64().unwrap_or(0);
+    let limit = stats["limit_bytes"].as_u64().unwrap_or(0);
     Ok(format!(
-        "{report}\nСеть: обнаружено пиров — {peers}; получено и проверено — {} КиБ",
-        bytes / 1024
+        "{report}\nRAM-буфер: {:.1} / {:.1} МиБ",
+        used as f64 / 1048576.0,
+        limit as f64 / 1048576.0
     ))
 }
 fn check_source(source: &str, check: &Check, started: Instant) -> Result<String, String> {

@@ -83,14 +83,14 @@ impl ServerState {
         match result {
             Ok(version) => {
                 self.version = version;
-                if self.error.starts_with("librqbit недоступен: ") {
+                if self.error.starts_with("FX-Torrent недоступен: ") {
                     self.error.clear();
                 }
             }
             Err(error) => {
                 self.version.clear();
                 if self.error.is_empty() {
-                    self.error = format!("librqbit недоступен: {error}");
+                    self.error = format!("FX-Torrent недоступен: {error}");
                 }
             }
         }
@@ -176,6 +176,7 @@ fn main() {
         .and_then(|path| settings::load_preferences(&path).ok())
         .unwrap_or_else(default_preferences);
     let close_to_tray = preferences.close_to_tray;
+    let _ = pirate_cinema_core::desktop_engine::set_buffer_limit_mib(preferences.buffer_limit_mib);
     let _ = INITIAL_PREFERENCES.set(preferences);
     let window_icon =
         dioxus::desktop::icon_from_memory::<dioxus::desktop::tao::window::Icon>(APP_ICON).ok();
@@ -1535,7 +1536,7 @@ fn App() -> Element {
     let engine_online = !server.read().version.is_empty();
     let engine_version = server.read().version.clone();
     let engine_label = if engine_online {
-        format!("librqbit {engine_version}")
+        engine_version
     } else {
         language()
             .pick("Движок недоступен", "Engine offline")
@@ -2317,6 +2318,7 @@ fn default_preferences() -> Preferences {
         torznab_api_key: String::new(),
         close_to_tray: true,
         cover_mode: pirate_cinema_core::settings::CoverMode::Auto,
+        buffer_limit_mib: pirate_cinema_core::settings::DEFAULT_BUFFER_LIMIT_MIB,
     }
 }
 
@@ -2413,6 +2415,16 @@ fn system_diagnostics() -> Vec<String> {
         Ok((_, torrents)) => format!("✓ Локальный каталог: {} раздач", torrents.len()),
         Err(error) => format!("✕ Локальный каталог: {error}"),
     });
+    let buffer = desktop_engine::buffer_status();
+    checks.push(format!(
+        "✓ RAM-буфер (общий): {:.1} / {:.0} МиБ, свободно {:.1} МиБ, пик {:.1} МиБ, сессий: {}, статус: {}",
+        buffer["used_bytes"].as_u64().unwrap_or(0) as f64 / 1048576.0,
+        buffer["limit_bytes"].as_u64().unwrap_or(0) as f64 / 1048576.0,
+        buffer["headroom_bytes"].as_u64().unwrap_or(0) as f64 / 1048576.0,
+        buffer["peak_bytes"].as_u64().unwrap_or(0) as f64 / 1048576.0,
+        buffer["sessions"].as_u64().unwrap_or(0),
+        buffer["playback_status"].as_str().unwrap_or("idle"),
+    ));
     checks
 }
 

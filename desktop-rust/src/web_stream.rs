@@ -1,6 +1,8 @@
 //! Local HLS preparation for ArtPlayer. No external player or service is launched.
+mod ram;
+
 use crate::{
-    desktop_engine::{self, StreamLease},
+    desktop_engine::{self, PlaybackSource},
     VideoFile,
 };
 use axum::{
@@ -15,16 +17,15 @@ use std::{
     collections::HashMap,
     io::Read,
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, Mutex, Once, OnceLock,
+        Arc, Mutex, OnceLock,
     },
     time::{Duration, Instant},
 };
 
 const SEGMENT: f64 = 3.0;
-const WINDOW: usize = 20;
 const VIDEO_ENCODING_ARGS: &[&str] = &[
     "-vf",
     "scale=trunc(iw/2)*2:trunc(ih/2)*2",
@@ -48,7 +49,6 @@ const VIDEO_ENCODING_ARGS: &[&str] = &[
 static SERVICE: Mutex<Option<Service>> = Mutex::new(None);
 static NEXT: AtomicUsize = AtomicUsize::new(1);
 static EPOCH: AtomicUsize = AtomicUsize::new(0);
-static CACHE_CLEANED: Once = Once::new();
 static NVENC: OnceLock<bool> = OnceLock::new();
 
 fn nvenc_available() -> bool {
@@ -116,16 +116,6 @@ fn video_encoding_args(hardware: bool) -> Vec<&'static str> {
     args
 }
 
-fn keep_segment(
-    segment: usize,
-    track: i64,
-    index: usize,
-    audio: i64,
-    encoder: Option<&Encoder>,
-) -> bool {
-    encoder.is_some_and(|e| e.audio == track && segment >= e.start && segment < e.end)
-        || track == audio && segment.abs_diff(index) <= WINDOW
-}
 #[derive(Default)]
 struct SessionSet {
     items: HashMap<String, Arc<Video>>,
@@ -138,33 +128,13 @@ struct Service {
     task: tokio::task::JoinHandle<()>,
     sessions: Sessions,
 }
-struct Encoder {
-    child: Child,
-    start: usize,
-    end: usize,
-    audio: i64,
-    hardware: bool,
-}
-impl Drop for Encoder {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 struct Video {
     source: String,
-    dir: PathBuf,
+    ram: ram::Cache,
     probe: Probe,
-    encoder: Mutex<Option<Encoder>>,
     closed: AtomicBool,
     hardware_failed: AtomicBool,
-    _stream: StreamLease,
-}
-impl Drop for Video {
-    fn drop(&mut self) {
-        self.stop();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
+    _stream: PlaybackSource,
 }
 #[derive(Clone, Debug)]
 struct Probe {
@@ -397,9 +367,7 @@ fn playlist(duration: f64, audio: i64) -> String {
 impl Video {
     fn stop(&self) {
         self.closed.store(true, Ordering::Release);
-        if let Ok(mut encoder) = self.encoder.lock() {
-            encoder.take();
-        }
+        self.ram.clear();
     }
     fn audio(&self, requested: Option<i64>) -> Result<i64, String> {
         let default = self
@@ -419,142 +387,6 @@ impl Video {
             Ok(audio)
         } else {
             Err("Звуковая дорожка не найдена".into())
-        }
-    }
-    fn path(&self, index: usize, audio: i64) -> PathBuf {
-        self.dir
-            .join(audio.to_string())
-            .join(format!("segment-{index:06}.ts"))
-    }
-    fn ensure(&self, index: usize, audio: i64) -> Result<(), String> {
-        if self.closed.load(Ordering::Acquire) {
-            return Err("Воспроизведение закрыто".into());
-        }
-        if index >= (self.probe.duration / SEGMENT).ceil() as usize {
-            return Err("Сегмент вне видео".into());
-        }
-        let mut encoder = self
-            .encoder
-            .lock()
-            .map_err(|_| "Состояние кодировщика повреждено")?;
-        if self.closed.load(Ordering::Acquire) {
-            return Err("Воспроизведение закрыто".into());
-        }
-        self.evict(index, audio, encoder.as_ref());
-        if self.path(index, audio).is_file() {
-            return Ok(());
-        }
-        if let Some(previous) = encoder.as_mut() {
-            if previous.hardware
-                && matches!(previous.child.try_wait(), Ok(Some(status)) if !status.success())
-            {
-                self.hardware_failed.store(true, Ordering::Release);
-            }
-        }
-        if encoder.as_mut().is_some_and(|e| {
-            e.audio == audio
-                && index >= e.start
-                && index < e.end
-                && matches!(e.child.try_wait(), Ok(None))
-        }) {
-            return Ok(());
-        }
-        encoder.take();
-        let dir = self.dir.join(audio.to_string());
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let start = index;
-        let seconds = start as f64 * SEGMENT;
-        let window = (self.probe.duration - seconds).min(WINDOW as f64 * SEGMENT);
-        let mut cmd = command()?;
-        cmd.args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-y",
-            "-rw_timeout",
-            "60000000",
-            "-ss",
-            &seconds.to_string(),
-            "-i",
-            &self.source,
-            "-t",
-            &window.to_string(),
-            "-map",
-            "0:v:0",
-        ]);
-        if audio >= 0 {
-            cmd.args([
-                "-map",
-                &format!("0:{audio}"),
-                "-c:a",
-                "aac",
-                "-b:a",
-                "160k",
-                "-ac",
-                "2",
-            ]);
-        } else {
-            cmd.arg("-an");
-        }
-        let hardware =
-            self.probe.uhd && !self.hardware_failed.load(Ordering::Acquire) && nvenc_available();
-        cmd.args(video_encoding_args(hardware))
-            .args([
-                "-output_ts_offset",
-                &seconds.to_string(),
-                "-f",
-                "hls",
-                "-hls_time",
-                "3",
-                "-hls_playlist_type",
-                "vod",
-                "-hls_flags",
-                "temp_file+independent_segments",
-                "-start_number",
-                &start.to_string(),
-                "-hls_segment_filename",
-            ])
-            .arg(dir.join("segment-%06d.ts"))
-            .arg(dir.join("work.m3u8"));
-        let child = cmd
-            .spawn()
-            .map_err(|e| format!("Не удалось подготовить HLS: {e}"))?;
-        *encoder = Some(Encoder {
-            child,
-            start,
-            end: start + WINDOW,
-            audio,
-            hardware,
-        });
-        Ok(())
-    }
-
-    fn evict(&self, index: usize, audio: i64, encoder: Option<&Encoder>) {
-        let Ok(dirs) = std::fs::read_dir(&self.dir) else {
-            return;
-        };
-        for dir in dirs.flatten() {
-            let Ok(track) = dir.file_name().to_string_lossy().parse::<i64>() else {
-                continue;
-            };
-            let Ok(files) = std::fs::read_dir(dir.path()) else {
-                continue;
-            };
-            for file in files.flatten() {
-                let name = file.file_name();
-                let name = name.to_string_lossy();
-                let Some(segment) = name
-                    .strip_prefix("segment-")
-                    .and_then(|s| s.strip_suffix(".ts"))
-                    .and_then(|s| s.parse::<usize>().ok())
-                else {
-                    continue;
-                };
-                if !keep_segment(segment, track, index, audio, encoder) {
-                    let _ = std::fs::remove_file(file.path());
-                }
-            }
         }
     }
 }
@@ -653,62 +485,25 @@ async fn route(
     let Some(index) = index else {
         return reply(StatusCode::NOT_FOUND, "text/plain", Vec::new());
     };
-    let selected = video.clone();
-    match tokio::task::spawn_blocking(move || selected.ensure(index, audio)).await {
-        Ok(Ok(())) => {}
-        _ => {
-            return reply(
-                StatusCode::BAD_GATEWAY,
-                "text/plain",
-                b"HLS preparation failed".to_vec(),
-            )
-        }
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        if video.closed.load(Ordering::Acquire) {
-            return reply(StatusCode::GONE, "text/plain", b"Closed playback".to_vec());
-        }
-        let path = video.path(index, audio);
-        if let Ok(meta) = std::fs::metadata(&path) {
-            if meta.len() > 128 * 1024 * 1024 {
-                return reply(StatusCode::PAYLOAD_TOO_LARGE, "text/plain", Vec::new());
-            }
-            if let Ok(bytes) = std::fs::read(path) {
-                return reply(StatusCode::OK, "video/mp2t", bytes);
-            }
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return reply(
-                StatusCode::GATEWAY_TIMEOUT,
-                "text/plain",
-                b"Segment timeout".to_vec(),
-            );
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        // Re-enter ensure only after hardware failure, not on every file poll.
-        let failed = video.encoder.lock().ok().is_some_and(|mut encoder| {
-            encoder.as_mut().is_some_and(|e| {
-                e.hardware && matches!(e.child.try_wait(), Ok(Some(status)) if !status.success())
-            })
-        });
-        if failed {
-            let selected = video.clone();
-            if !matches!(
-                tokio::task::spawn_blocking(move || selected.ensure(index, audio)).await,
-                Ok(Ok(()))
-            ) {
-                return reply(
-                    StatusCode::BAD_GATEWAY,
-                    "text/plain",
-                    b"HLS preparation failed".to_vec(),
-                );
-            }
-        }
-    }
+    ram::serve(video, index, audio).await
 }
 pub fn epoch() -> usize {
     EPOCH.load(Ordering::Acquire)
+}
+
+pub fn ram_stats() -> serde_json::Value {
+    ram::stats_json()
+}
+
+pub(crate) fn has_playback(hash: &str) -> bool {
+    let prefix = format!("{hash}-");
+    let Ok(service) = SERVICE.lock() else {
+        return false;
+    };
+    service
+        .as_ref()
+        .and_then(|service| service.sessions.lock().ok())
+        .is_some_and(|sessions| sessions.items.keys().any(|key| key.starts_with(&prefix)))
 }
 
 pub fn prepare(hash: &str, file: &VideoFile) -> Result<(String, String, String), String> {
@@ -724,31 +519,16 @@ pub fn prepare_at(
     if EPOCH.load(Ordering::Acquire) != epoch {
         return Err("Подготовка воспроизведения отменена".into());
     }
-    CACHE_CLEANED.call_once(|| {
-        if let Ok(profile) = desktop_engine::profile_dir() {
-            let _ = std::fs::remove_dir_all(profile.join("web-hls"));
-        }
-    });
-    let stream = StreamLease::new(hash)?;
-    if EPOCH.load(Ordering::Acquire) != epoch {
-        return Err("Подготовка воспроизведения отменена".into());
-    }
-    let source = desktop_engine::stream_url("", hash, file)?;
+    let stream = desktop_engine::open_playback(hash, file)?;
+    let source = stream.url.clone();
     if EPOCH.load(Ordering::Acquire) != epoch {
         return Err("Подготовка воспроизведения отменена".into());
     }
     let probe = probe(&source, epoch)?;
-    let dir = desktop_engine::profile_dir()?.join("web-hls").join(format!(
-        "{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let video = Arc::new(Video {
         source,
-        dir,
+        ram: ram::Cache::default(),
         probe,
-        encoder: Mutex::new(None),
         closed: AtomicBool::new(false),
         hardware_failed: AtomicBool::new(false),
         _stream: stream,
@@ -895,14 +675,6 @@ mod tests {
         assert_eq!(video_encoding_args(false), VIDEO_ENCODING_ARGS);
     }
 
-    #[test]
-    fn cache_retains_only_nearby_selected_track() {
-        assert!(keep_segment(80, 2, 100, 2, None));
-        assert!(keep_segment(120, 2, 100, 2, None));
-        assert!(!keep_segment(79, 2, 100, 2, None));
-        assert!(!keep_segment(100, 3, 100, 2, None));
-        assert!(!keep_segment(usize::MAX, 2, 0, 2, None));
-    }
 }
 
 /// FFmpeg input is always our numeric loopback server, never a public URL.
