@@ -21,6 +21,7 @@ Copy-Item (Join-Path $root 'desktop-rust\target\release\pirate-cinema.exe') $sta
 Copy-Item (Join-Path $root 'runtime\windows\ffmpeg\ffmpeg.exe') (Join-Path $stage 'ffmpeg') -Force
 Copy-Item (Join-Path $root 'runtime\windows\vc_redist.x64.exe') $stage -Force
 Copy-Item (Join-Path $root 'LICENSE'),(Join-Path $root 'THIRD_PARTY_NOTICES.md'),(Join-Path $root 'README.md') $stage -Force
+Copy-Item (Join-Path $root 'desktop-rust\patches\fx-torrent\LICENSE') (Join-Path $stage 'FX-Torrent-LICENSE') -Force
 
 $makensis = Join-Path $root 'tools\nsis-3.13\makensis.exe'
 $output = Join-Path $release "Pirate-Cinema-Setup-$version-win-x64.exe"
