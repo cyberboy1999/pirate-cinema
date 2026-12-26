@@ -1,6 +1,6 @@
 //! Optional fx-torrent receiver for the existing FFmpeg Range client.
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::State,
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
@@ -341,7 +341,7 @@ impl Extension for EvictCompleted {
 struct Fetch {
     start: usize,
     end: usize,
-    reply: oneshot::Sender<io::Result<Vec<u8>>>,
+    reply: oneshot::Sender<io::Result<Bytes>>,
 }
 
 #[derive(Clone)]
@@ -354,7 +354,7 @@ struct Server {
 }
 
 impl Server {
-    async fn read(&self, start: usize, end: usize) -> io::Result<Vec<u8>> {
+    async fn read(&self, start: usize, end: usize) -> io::Result<Bytes> {
         let (reply, result) = oneshot::channel();
         self.fetch
             .send(Fetch { start, end, reply })
@@ -385,12 +385,7 @@ impl Fetcher {
     }
 
     fn page_present(&self, piece: PieceIndex) -> bool {
-        self.ram
-            .state
-            .lock()
-            .unwrap()
-            .pages
-            .contains_key(&piece)
+        self.ram.state.lock().unwrap().pages.contains_key(&piece)
     }
 
     fn window_pieces(&self) -> usize {
@@ -400,13 +395,21 @@ impl Fetcher {
 
     /// Evicts up to `need_free` bytes of our oldest completed pages. Returns
     /// the number of bytes scheduled for eviction (0 when nothing is evictable).
-    async fn evict_oldest(&mut self, except: Option<PieceIndex>, need_free: usize) -> io::Result<usize> {
+    async fn evict_oldest(
+        &mut self,
+        except: Option<PieceIndex>,
+        need_free: usize,
+    ) -> io::Result<usize> {
         let mut picked = Vec::new();
         let mut freed = 0usize;
-        let index = 0usize;
+        let mut index = 0usize;
         while index < self.lru.len() && freed < need_free {
             let candidate = self.lru[index];
-            if Some(candidate) == except || !self.page_present(candidate) {
+            if Some(candidate) == except {
+                index += 1;
+                continue;
+            }
+            if !self.page_present(candidate) {
                 self.lru.remove(index);
                 continue;
             }
@@ -418,6 +421,14 @@ impl Fetcher {
         if picked.is_empty() {
             return Ok(0);
         }
+        self.torrent
+            .prioritize_pieces(
+                picked
+                    .iter()
+                    .map(|piece| (*piece, PiecePriority::None))
+                    .collect(),
+            )
+            .await;
         let mut acks = Vec::with_capacity(picked.len());
         for piece in picked {
             let (ack, done) = oneshot::channel();
@@ -433,8 +444,7 @@ impl Fetcher {
         Ok(freed)
     }
 
-    /// Marks completed look-ahead pieces as no longer wanted and adds their
-    /// pages to the eviction queue.
+    /// Moves completed look-ahead pieces to the eviction queue.
     async fn reap_ready(&mut self) {
         let mut done = Vec::new();
         for piece in self.prioritized.clone() {
@@ -446,9 +456,11 @@ impl Fetcher {
         if done.is_empty() {
             return;
         }
+        // FX 0.10.3 counts retained completed pieces when detecting endgame.
+        // Keep them in its interested count until they are actually evicted.
         let lowers = done
             .iter()
-            .map(|piece| (*piece, PiecePriority::None))
+            .map(|piece| (*piece, PiecePriority::Normal))
             .collect();
         self.torrent.prioritize_pieces(lowers).await;
         for piece in done {
@@ -541,6 +553,9 @@ impl Fetcher {
             return Ok(());
         }
         if self.prioritized.contains(&piece) {
+            self.torrent
+                .prioritize_pieces(vec![(piece, PiecePriority::Now)])
+                .await;
             return Ok(());
         }
         let window = self.window_pieces();
@@ -614,7 +629,7 @@ impl Fetcher {
         }
     }
 
-    async fn read(&mut self, start: usize, end: usize) -> io::Result<Vec<u8>> {
+    async fn read(&mut self, start: usize, end: usize) -> io::Result<Bytes> {
         let size = self.ram.piece_size;
         let piece = start / size;
         let offset = start % size;
@@ -628,7 +643,7 @@ impl Fetcher {
         if self.prioritized.contains(&piece) {
             self.prioritized.retain(|c| *c != piece);
             self.torrent
-                .prioritize_pieces(vec![(piece, PiecePriority::None)])
+                .prioritize_pieces(vec![(piece, PiecePriority::Normal)])
                 .await;
             self.ram.release_reserved(piece);
         }
@@ -637,9 +652,37 @@ impl Fetcher {
         }
         self.lru.retain(|candidate| *candidate != piece);
         self.lru.push_back(piece);
-        self.ram.page(piece, |page| {
-            page[offset..offset + end - start].to_vec()
-        })
+        let size = end - start;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !ram_budget::try_reserve(size) {
+            if self.evict_oldest(Some(piece), size).await? == 0 {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(io::Error::other(
+                        "shared RAM budget unavailable for HTTP response",
+                    ));
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
+        let charge = ArenaCharge { bytes: size };
+        let data = self
+            .ram
+            .page(piece, |page| page[offset..offset + size].to_vec())?;
+        Ok(Bytes::from_owner(HttpChunk {
+            data,
+            _charge: charge,
+        }))
+    }
+}
+
+struct HttpChunk {
+    data: Vec<u8>,
+    _charge: ArenaCharge,
+}
+
+impl AsRef<[u8]> for HttpChunk {
+    fn as_ref(&self) -> &[u8] {
+        &self.data
     }
 }
 
@@ -686,7 +729,11 @@ async fn video(State(state): State<Server>, method: Method, headers: HeaderMap) 
                 let next = end
                     .min(start - start % size + size)
                     .min(start.saturating_add(MAX_HTTP_CHUNK));
-                let bytes = state.read(start, next).await?;
+                let bytes = state.read(start, next).await.map_err(|error| {
+                    #[cfg(test)]
+                    eprintln!("FX HTTP read failed at {start}..{next}: {error}");
+                    error
+                })?;
                 Ok(Some((bytes, (state, next, end, permit))))
             },
         );
@@ -876,7 +923,7 @@ async fn start(
                 .peers_lower_limit(4)
                 .peers_upper_limit(12)
                 .peers_in_flight(4)
-                .max_in_flight_pieces(1)
+                .max_in_flight_pieces(PREFETCH_PIECES)
                 .build(),
         )
         .disable_session_cache()
@@ -1029,6 +1076,180 @@ mod tests {
 
     static TEST_BUDGET_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "requires an owned MP4 larger than 1536 MiB in PC_FX_LARGE_FIXTURE"]
+    async fn large_owned_fixture_streams_and_refetches_evicted_bytes() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use std::io::{Read, Seek, SeekFrom};
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let _restore = RestoreLimit(ram_budget::limit_bytes());
+        ram_budget::set_limit_bytes(ram_budget::HARD_LIMIT_BYTES);
+        ram_budget::reset_peak();
+
+        let path = std::path::PathBuf::from(
+            std::env::var_os("PC_FX_LARGE_FIXTURE")
+                .ok_or_else(|| anyhow::anyhow!("set PC_FX_LARGE_FIXTURE"))?,
+        );
+        let mut file = std::fs::File::open(&path)?;
+        let len = usize::try_from(file.metadata()?.len())?;
+        anyhow::ensure!(len > ram_budget::HARD_LIMIT_BYTES, "fixture is too small");
+        let piece = 2 * MIB;
+        let mut chunk = vec![0; piece];
+        let mut pieces = Vec::new();
+        for start in (0..len).step_by(piece) {
+            let chunk = &mut chunk[..piece.min(len - start)];
+            file.read_exact(chunk)?;
+            pieces.extend_from_slice(&Sha1::digest(chunk));
+        }
+        drop(chunk);
+        let mut metadata = b"d4:infod6:length".to_vec();
+        bencode_int(&mut metadata, len);
+        metadata.extend_from_slice(b"4:name");
+        bencode_bytes(
+            &mut metadata,
+            path.file_name().unwrap().to_string_lossy().as_bytes(),
+        );
+        metadata.extend_from_slice(b"12:piece length");
+        bencode_int(&mut metadata, piece);
+        metadata.extend_from_slice(b"6:pieces");
+        bencode_bytes(&mut metadata, &pieces);
+        metadata.extend_from_slice(b"ee");
+        let parsed = TorrentMetadata::try_from(metadata.as_slice())?;
+        let hash = parsed.info_hash.v1_as_str().unwrap().to_ascii_lowercase();
+        let mut seeds = tokio::task::JoinSet::new();
+        let mut peers = Vec::new();
+        for id in b'0'..b'6' {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            peers.push(listener.local_addr()?);
+            let info_hash = hash.clone();
+            let seed_path = path.clone();
+            seeds.spawn(async move {
+                while let Ok((socket, _)) = listener.accept().await {
+                    if let Err(error) =
+                        serve_owned_fixture(socket, &seed_path, &info_hash, piece, len, id).await
+                    {
+                        if error.kind() != io::ErrorKind::UnexpectedEof {
+                            eprintln!("Fixture seed: {error}");
+                        }
+                    }
+                }
+            });
+        }
+        let playback = start(&metadata, 0..len, len, &hash, 0, CACHE_PER_STREAM, &peers).await?;
+        let url = playback.url.clone();
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(1800)))
+                .build()
+                .into();
+            let mut original = std::fs::File::open(path)?;
+            let mut reply = agent.get(&url).call()?;
+            let mut response = reply.body_mut().as_reader();
+            let mut expected = vec![0; MAX_HTTP_CHUNK];
+            let mut actual = vec![0; MAX_HTTP_CHUNK];
+            for start in (0..len).step_by(MAX_HTTP_CHUNK) {
+                let count = MAX_HTTP_CHUNK.min(len - start);
+                original.read_exact(&mut expected[..count])?;
+                response.read_exact(&mut actual[..count]).with_context(|| {
+                    format!("HTTP stream at byte {start}: {}", super::stats_json())
+                })?;
+                assert!(actual[..count] == expected[..count], "byte offset {start}");
+                assert!(ram_budget::used_bytes() <= ram_budget::HARD_LIMIT_BYTES);
+                if start % (128 * MIB) == 0 {
+                    eprintln!("Verified {} MiB", start / MIB);
+                }
+            }
+            assert_eq!(response.read(&mut actual[..1])?, 0);
+            assert!(super::stats_json()["evictions"].as_u64().unwrap_or(0) > 0);
+            for offset in [0, len - MAX_HTTP_CHUNK, 0] {
+                original.seek(SeekFrom::Start(offset as u64))?;
+                original.read_exact(&mut expected)?;
+                let mut reply = agent
+                    .get(&url)
+                    .header(
+                        "Range",
+                        format!("bytes={offset}-{}", offset + MAX_HTTP_CHUNK - 1),
+                    )
+                    .call()?;
+                assert_eq!(reply.status().as_u16(), 206);
+                assert_eq!(reply.body_mut().read_to_vec()?, expected);
+            }
+            Ok(())
+        })
+        .await??;
+        eprintln!("Peak charged streaming bytes: {}", ram_budget::peak_bytes());
+        assert!(ram_budget::peak_bytes() <= ram_budget::HARD_LIMIT_BYTES);
+        drop(playback);
+        wait_released().await;
+        Ok(())
+    }
+
+    // The real FX client still requests and verifies every piece. This
+    // loopback peer only avoids FX's upload tick limit on the test fixture.
+    async fn serve_owned_fixture(
+        mut socket: tokio::net::TcpStream,
+        path: &Path,
+        hash: &str,
+        piece_size: usize,
+        len: usize,
+        id: u8,
+    ) -> io::Result<()> {
+        use std::io::{Read, Seek, SeekFrom};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        socket.set_nodelay(true)?;
+        let mut file = std::fs::File::open(path)?;
+        let mut handshake = [0; 68];
+        socket.read_exact(&mut handshake).await?;
+        if &handshake[..20] != b"\x13BitTorrent protocol"
+            || !handshake[28..48]
+                .iter()
+                .zip(hash.as_bytes().chunks_exact(2))
+                .all(|(byte, pair)| format!("{byte:02x}").as_bytes() == pair)
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "wrong torrent"));
+        }
+        handshake[20..28].fill(0);
+        handshake[48..].copy_from_slice(b"-PC0001-ownedfixture");
+        handshake[67] = id;
+        socket.write_all(&handshake).await?;
+
+        let pieces = len.div_ceil(piece_size);
+        let mut bitfield = vec![0; pieces.div_ceil(8)];
+        for index in 0..pieces {
+            bitfield[index / 8] |= 0x80 >> (index % 8);
+        }
+        socket.write_u32((bitfield.len() + 1) as u32).await?;
+        socket.write_u8(5).await?;
+        socket.write_all(&bitfield).await?;
+        socket.write_all(&[0, 0, 0, 1, 1]).await?;
+
+        let mut message = [0; 4096];
+        let mut response = vec![0; 13 + 16 * 1024];
+        loop {
+            let size = socket.read_u32().await? as usize;
+            let message = message.get_mut(..size).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "oversized peer message")
+            })?;
+            socket.read_exact(message).await?;
+            if size != 13 || message[0] != 6 {
+                continue;
+            }
+            let index = u32::from_be_bytes(message[1..5].try_into().unwrap()) as usize;
+            let offset = u32::from_be_bytes(message[5..9].try_into().unwrap()) as usize;
+            let size = u32::from_be_bytes(message[9..13].try_into().unwrap()) as usize;
+            if index >= pieces || size > 16 * 1024 || offset.saturating_add(size) > piece_size {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid block"));
+            }
+            file.seek(SeekFrom::Start((index * piece_size + offset) as u64))?;
+            file.read_exact(&mut response[13..13 + size])?;
+            response[..4].copy_from_slice(&((size + 9) as u32).to_be_bytes());
+            response[4] = 7;
+            response[5..13].copy_from_slice(&message[1..9]);
+            socket.write_all(&response[..13 + size]).await?;
+        }
+    }
+
     struct RestoreLimit(usize);
     impl Drop for RestoreLimit {
         fn drop(&mut self) {
@@ -1053,7 +1274,9 @@ mod tests {
                 FileValidationOperation::new().into(),
                 ConnectPeersOperation::new(false).into(),
             ])
-            .storage(|params| DiskStorage::new(params.info_hash, params.path, params.data_pool).into())
+            .storage(|params| {
+                DiskStorage::new(params.info_hash, params.path, params.data_pool).into()
+            })
             .build()?;
         tokio::time::timeout(Duration::from_secs(60), async {
             while seed.total_completed_pieces().await != pieces {
@@ -1190,7 +1413,7 @@ mod tests {
             seeds.push(seed);
             seed_addrs.push(addr);
         }
-        
+
         // Phase 1: 16 MiB shared limit, forward sequential reads plus
         // concurrent out-of-order seeks on one session.
         assert_eq!(
@@ -1208,7 +1431,7 @@ mod tests {
             &seed_addrs,
         )
         .await?;
-                let url = playback.url.clone();
+        let url = playback.url.clone();
         let expected_forward = expected.clone();
         let forward_url = url.clone();
         let forward = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
@@ -1222,7 +1445,7 @@ mod tests {
             Ok(())
         });
         forward.await??;
-                let stats = super::stats_json();
+        let stats = super::stats_json();
         assert!(
             stats["evictions"].as_u64().unwrap_or(0) > 0,
             "expected eviction at 16 MiB limit: {stats}"
@@ -1232,7 +1455,7 @@ mod tests {
         assert_eq!(stats["sessions"], 1);
         drop(playback);
         wait_released().await;
-        
+
         // Phase 2: 32 MiB shared limit, two concurrent sessions each reading
         // the whole file. Their combined cache demand exceeds the shared cap,
         // so correctness relies on eviction + re-fetch + backpressure.
@@ -1261,7 +1484,7 @@ mod tests {
             &seed_addrs,
         )
         .await?;
-                assert_eq!(super::stats_json()["sessions"], 2);
+        assert_eq!(super::stats_json()["sessions"], 2);
         let mut readers = Vec::new();
         for url in [first.url.clone(), second.url.clone()] {
             let expected = expected.clone();
