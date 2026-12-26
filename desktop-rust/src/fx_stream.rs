@@ -1195,13 +1195,26 @@ mod tests {
             });
         }
         let playback = start(&metadata, 0..len, len, &hash, 0, CACHE_PER_STREAM, &peers).await?;
+        let second = if std::env::var_os("PC_FX_TWO_SESSIONS").is_some() {
+            let playback =
+                start(&metadata, 0..len, len, &hash, 1, CACHE_PER_STREAM, &peers).await?;
+            assert_eq!(super::stats_json()["sessions"], 2);
+            Some(playback)
+        } else {
+            None
+        };
         let progress = Arc::new(AtomicUsize::new(0));
         let lane = len.div_ceil(piece * MAX_READERS) * piece;
         let mut readers = tokio::task::JoinSet::new();
-        for first in (0..len).step_by(lane) {
+        for (index, first) in (0..len).step_by(lane).enumerate() {
             let last = (first + lane).min(len) - 1;
             let path = path.clone();
-            let url = playback.url.clone();
+            let source = if index % 2 == 1 {
+                second.as_ref().unwrap_or(&playback)
+            } else {
+                &playback
+            };
+            let url = source.url.clone();
             let progress = progress.clone();
             readers.spawn_blocking(move || -> anyhow::Result<()> {
                 let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -1269,8 +1282,13 @@ mod tests {
             super::stats_json()["downloaded_bytes"].as_u64().unwrap()
                 > before_seek["downloaded_bytes"].as_u64().unwrap()
         );
-        eprintln!("Peak charged streaming bytes: {}", ram_budget::peak_bytes());
+        eprintln!(
+            "Peak charged streaming bytes across {} session(s): {}",
+            if second.is_some() { 2 } else { 1 },
+            ram_budget::peak_bytes()
+        );
         assert!(ram_budget::peak_bytes() <= ram_budget::HARD_LIMIT_BYTES);
+        drop(second);
         drop(playback);
         wait_released().await;
         Ok(())
