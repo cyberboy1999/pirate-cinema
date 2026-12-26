@@ -3,10 +3,7 @@
 //! Every allocation that is part of the streaming pipeline (torrent piece
 //! pages, per-session picker/in-flight arena reservations and HLS MPEG-TS
 //! segments) is charged to this single ledger. The hard cap is 1536 MiB.
-use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    LazyLock,
-};
+use std::sync::{LazyLock, Mutex};
 
 pub const MIB: usize = 1024 * 1024;
 pub const HARD_LIMIT_BYTES: usize = 1536 * MIB;
@@ -17,98 +14,63 @@ pub const HEADROOM_BYTES: usize = 32 * MIB;
 pub const ARENA_PER_SESSION: usize = 32 * MIB;
 
 struct Budget {
-    used: AtomicUsize,
-    peak: AtomicUsize,
-    limit: AtomicUsize,
+    state: Mutex<State>,
+}
+
+struct State {
+    used: usize,
+    peak: usize,
+    limit: usize,
 }
 
 impl Budget {
     fn new() -> Self {
         Self {
-            used: AtomicUsize::new(0),
-            peak: AtomicUsize::new(0),
-            limit: AtomicUsize::new(HARD_LIMIT_BYTES),
+            state: Mutex::new(State {
+                used: 0,
+                peak: 0,
+                limit: HARD_LIMIT_BYTES,
+            }),
         }
     }
 
     fn limit(&self) -> usize {
-        self.limit.load(Ordering::Acquire)
+        self.state.lock().unwrap().limit
     }
 
     fn alloc_limit(&self) -> usize {
         let limit = self.limit();
-        limit.saturating_sub(headroom_reserve(limit))
+        limit - headroom_reserve(limit)
     }
 
     fn used(&self) -> usize {
-        self.used.load(Ordering::Acquire)
+        self.state.lock().unwrap().used
     }
 
     fn peak(&self) -> usize {
-        self.peak.load(Ordering::Acquire)
+        self.state.lock().unwrap().peak
     }
 
     fn try_reserve(&self, bytes: usize) -> bool {
-        if bytes == 0 {
-            return true;
+        let mut state = self.state.lock().unwrap();
+        let Some(next) = state.used.checked_add(bytes) else {
+            return false;
+        };
+        if bytes != 0 && next > state.limit - headroom_reserve(state.limit) {
+            return false;
         }
-        let alloc_limit = self.alloc_limit();
-        let mut current = self.used.load(Ordering::Acquire);
-        loop {
-            let Some(next) = current.checked_add(bytes) else {
-                return false;
-            };
-            if next > alloc_limit {
-                return false;
-            }
-            match self.used.compare_exchange_weak(
-                current,
-                next,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => {
-                    let mut peak = self.peak.load(Ordering::Relaxed);
-                    while next > peak {
-                        match self.peak.compare_exchange_weak(
-                            peak,
-                            next,
-                            Ordering::Relaxed,
-                            Ordering::Relaxed,
-                        ) {
-                            Ok(_) => break,
-                            Err(actual) => peak = actual,
-                        }
-                    }
-                    return true;
-                }
-                Err(actual) => current = actual,
-            }
-        }
+        state.used = next;
+        state.peak = state.peak.max(next);
+        true
     }
 
     fn release(&self, bytes: usize) {
-        if bytes == 0 {
-            return;
-        }
-        let mut current = self.used.load(Ordering::Acquire);
-        loop {
-            let next = current.saturating_sub(bytes);
-            match self.used.compare_exchange_weak(
-                current,
-                next,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => return,
-                Err(actual) => current = actual,
-            }
-        }
+        let mut state = self.state.lock().unwrap();
+        state.used = state.used.saturating_sub(bytes);
     }
 
     fn set_limit(&self, bytes: usize) {
-        self.limit
-            .store(bytes.clamp(MIN_USER_LIMIT_BYTES, HARD_LIMIT_BYTES), Ordering::Release);
+        self.state.lock().unwrap().limit = bytes.clamp(MIN_USER_LIMIT_BYTES, HARD_LIMIT_BYTES);
     }
 }
 
@@ -167,7 +129,8 @@ pub fn peak_bytes() -> usize {
 /// Test helper: starts a new peak-measurement window at the current usage.
 #[cfg(test)]
 pub fn reset_peak() {
-    GLOBAL.peak.store(GLOBAL.used(), Ordering::Release);
+    let mut state = GLOBAL.state.lock().unwrap();
+    state.peak = state.used;
 }
 
 pub fn headroom_bytes() -> usize {
@@ -224,6 +187,17 @@ mod tests {
     }
 
     #[test]
+    fn lowering_limit_stops_new_reservations_until_live_bytes_drain() {
+        let budget = Budget::new();
+        assert!(budget.try_reserve(20 * MIB));
+        budget.set_limit(16 * MIB);
+        assert!(!budget.try_reserve(1));
+        budget.release(12 * MIB);
+        assert!(budget.try_reserve(6 * MIB));
+        assert!(!budget.try_reserve(1));
+    }
+
+    #[test]
     fn small_limits_keep_allocatable_space_and_bounded_arena() {
         let budget = Budget::new();
         budget.set_limit(16 * MIB);
@@ -239,5 +213,3 @@ mod tests {
         assert_eq!(arena_bytes(budget.limit()), ARENA_PER_SESSION);
     }
 }
-
-
