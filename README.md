@@ -21,7 +21,7 @@ Android: [Releases](https://github.com/cyberboy1999/pirate-cinema-android/releas
 
 Desktop 0.9.1 · Чистый профиль с публичным каталогом Cinemeta, без личной медиатеки и истории. / Clean profile with the public Cinemeta catalog, without a personal library or viewing history.
 
-Pirate Cinema — локальное медиаприложение на Rust и Dioxus. Настольная версия ищет раздачи через локальный индекс или Torznab, загружает выбранный файл встроенным librqbit и воспроизводит FFmpeg HLS-поток через ArtPlayer. Медиатека и история каждого файла хранятся локально в SQLite.
+Pirate Cinema — локальное медиаприложение на Rust и Dioxus. Настольная версия ищет раздачи через локальный индекс или Torznab, загружает выбранный файл встроенным FX-Torrent и воспроизводит FFmpeg HLS-поток через ArtPlayer. Медиатека и история каждого файла хранятся локально в SQLite.
 
 Windows-установщик включает FFmpeg и Visual C++ Runtime. TorrServer, MPV и отдельный GStreamer больше не требуются.
 
@@ -30,7 +30,7 @@ Windows-установщик включает FFmpeg и Visual C++ Runtime. Torr
 | Компонент | Назначение |
 | --- | --- |
 | Rust + Dioxus Desktop | интерфейс и локальная логика приложения |
-| librqbit | встроенный BitTorrent-движок |
+| FX-Torrent | встроенный BitTorrent-движок |
 | FFmpeg + HLS + ArtPlayer | подготовка и воспроизведение видео внутри приложения |
 | SQLite | медиатека, настройки сопоставления и история просмотра |
 | Cinemeta, TVmaze, Wikidata и Wikipedia | общедоступные метаданные и постеры; история им не передаётся |
@@ -122,7 +122,7 @@ chmod +x Pirate-Cinema-*-x86_64.AppImage
 
 Основной профиль Rust хранится в `%LOCALAPPDATA%\Pirate Cinema` на Windows и в `$XDG_DATA_HOME/Pirate Cinema` на Linux. При первом запуске выполняется одноразовый импорт из прежней Electron-версии и предыдущего Rust-прототипа. Импорт добавляет только отсутствующие записи и не изменяет исходные базы.
 
-Торрент-движок librqbit работает внутри приложения и открывает только временный read-only HTTP-порт на `127.0.0.1`. Загруженные части служат временным буфером: при закрытии плеера поток, FFmpeg и загрузка останавливаются, а дисковый буфер удаляется. Остатки после аварийного завершения очищаются при следующем запуске.
+Торрент-движок FX-Torrent работает внутри приложения и открывает только временный read-only HTTP-порт на `127.0.0.1`. При просмотре торрент-части и HLS хранятся в RAM с общим бюджетом 1536 МиБ. При закрытии плеера освобождаются буферы и останавливается FFmpeg. Явное сохранение файлов использует выбранную папку.
 
 ## Сборка из исходного кода
 
@@ -140,14 +140,14 @@ cargo build --manifest-path desktop-rust/Cargo.toml --release --bin pirate-cinem
 
 ## English
 
-Pirate Cinema is a local-first media application built with Rust and Dioxus. The desktop app searches a local index or Torznab, downloads the selected file through embedded librqbit, and plays an FFmpeg-generated HLS stream with ArtPlayer. The library and per-file history stay in local SQLite.
+Pirate Cinema is a local-first media application built with Rust and Dioxus. The desktop app searches a local index or Torznab, downloads the selected file through embedded FX-Torrent, and plays an FFmpeg-generated HLS stream with ArtPlayer. The library and per-file history stay in local SQLite.
 
 ### Project components
 
 | Component | Purpose |
 | --- | --- |
 | Rust + Dioxus Desktop | user interface and local application logic |
-| librqbit | embedded BitTorrent engine |
+| FX-Torrent | embedded BitTorrent engine |
 | FFmpeg + HLS + ArtPlayer | in-app video preparation and playback |
 | SQLite | library, metadata mappings, and viewing history |
 | Cinemeta, TVmaze, Wikidata, and Wikipedia | public metadata and posters; viewing history is never sent |
@@ -238,7 +238,7 @@ chmod +x Pirate-Cinema-*-x86_64.AppImage
 
 The Rust profile lives in `%LOCALAPPDATA%\Pirate Cinema` on Windows and `$XDG_DATA_HOME/Pirate Cinema` on Linux. On first launch it performs a one-time, non-destructive import from the former Electron edition and Rust prototype. Existing source databases are never modified.
 
-The embedded librqbit engine exposes only an ephemeral read-only HTTP port on `127.0.0.1`. Downloaded pieces are a temporary playback buffer: closing playback stops the stream, FFmpeg, and torrent activity, then removes the disk buffer. A later launch clears leftovers from an abnormal termination.
+The embedded FX-Torrent engine exposes only an ephemeral read-only HTTP port on `127.0.0.1`. Torrent pieces and HLS share a 1536 MiB RAM budget during playback. Closing the player releases its buffers and stops FFmpeg. Explicit downloads use the selected folder.
 
 ### Development
 

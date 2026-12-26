@@ -165,29 +165,4 @@ mod tests {
         assert_eq!(result[0].seeders, 12);
         assert!(search_index(b"invalid".as_slice(), &tokens("Тачки")).is_err());
     }
-    #[test]
-    fn shutdown_cleanup_removes_payload_but_preserves_session_and_history() {
-        let root = std::env::temp_dir().join(format!("pc-shutdown-cache-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("rqbit/downloads/hash")).unwrap();
-        std::fs::create_dir_all(root.join("rqbit/session")).unwrap();
-        std::fs::write(root.join("rqbit/downloads/hash/video.mkv"), vec![1; 1024]).unwrap();
-        std::fs::write(root.join("rqbit/session/session.json"), b"session").unwrap();
-        std::fs::write(root.join("history.sqlite"), b"history").unwrap();
-        cleanup_payload_cache(&root).unwrap();
-        assert_eq!(
-            std::fs::read_dir(root.join("rqbit/downloads"))
-                .unwrap()
-                .count(),
-            0
-        );
-        assert_eq!(
-            std::fs::read(root.join("history.sqlite")).unwrap(),
-            b"history"
-        );
-        assert_eq!(
-            std::fs::read(root.join("rqbit/session/session.json")).unwrap(),
-            b"session"
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
 }
