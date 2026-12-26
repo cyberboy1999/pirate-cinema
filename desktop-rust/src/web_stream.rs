@@ -674,7 +674,6 @@ mod tests {
         assert!(!args.contains(&"-r"));
         assert_eq!(video_encoding_args(false), VIDEO_ENCODING_ARGS);
     }
-
 }
 
 /// FFmpeg input is always our numeric loopback server, never a public URL.

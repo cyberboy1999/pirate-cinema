@@ -38,7 +38,9 @@ pub(crate) fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
     }
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let _ = RUNTIME.set(runtime);
-    RUNTIME.get().ok_or("Runtime torrent-движка недоступен".into())
+    RUNTIME
+        .get()
+        .ok_or("Runtime torrent-движка недоступен".into())
 }
 
 pub fn profile_dir() -> Result<PathBuf, String> {
@@ -107,8 +109,6 @@ pub(crate) struct PlaybackSource {
     pub(crate) url: String,
     _playback: crate::fx_stream::Playback,
 }
-
-
 
 fn fx_metadata(hash: &str, magnet: Option<&str>) -> Result<crate::fx_catalog::Metadata, String> {
     use crate::fx_catalog::{self, Metadata};
@@ -195,8 +195,7 @@ pub fn import_torrent_file(path: &Path, title: &str) -> Result<String, String> {
         .take(8 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    let metadata =
-        crate::fx_catalog::Metadata::parse(bytes).map_err(|error| error.to_string())?;
+    let metadata = crate::fx_catalog::Metadata::parse(bytes).map_err(|error| error.to_string())?;
     save_fx_torrent(catalog()?, metadata, title, false)
 }
 pub fn remove_torrent(_: &str, hash: &str) -> Result<(), String> {
@@ -718,7 +717,7 @@ pub fn buffer_status() -> serde_json::Value {
         "sessions": sessions,
         "hls_segments": hls_segments,
         "playback_status": if playing { "playing" } else { "idle" },
-        "headroom_reserve_bytes": crate::ram_budget::HEADROOM_BYTES as u64,
+        "headroom_reserve_bytes": crate::ram_budget::effective_headroom_bytes() as u64,
     })
 }
 

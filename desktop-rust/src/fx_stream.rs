@@ -11,13 +11,23 @@ use fx_torrent::{
     dht::DhtTracker,
     operation::{
         ConnectPeersOperation, CreatePiecesAndFilesOperation, DhtNodesOperation, DhtPeersOperation,
-        Extension, TorrentOperationFactory, TorrentOperationResult, TrackerPeersOperation,
+        Extension, MetadataOperation, Operation, TorrentOperationResult, TrackerPeersOperation,
         TrackersOperation,
     },
-    peer::PeerDiscovery,
+    peer::{
+        extension::{DontHaveExtension, HolepunchExtension, MetadataExtension, PexExtension},
+        PeerDiscovery, TcpPeerDiscovery,
+    },
+    piece_picker::{
+        strategy::{
+            PriorityStrategy, RarestFirstStrategy, SequentialStrategy, SuggestedOnlyStrategy,
+        },
+        FxPiecePicker,
+    },
     storage::{Extension as StorageExtension, Metrics},
-    FxSession, PieceIndex, PiecePriority, SessionConfig, Sha1Hash, Sha256Hash, Torrent,
-    TorrentContext, TorrentFlags, TorrentHandle, TorrentMetadata,
+    tracker::TrackerClient,
+    Magnet, PieceIndex, PiecePriority, Sha1Hash, Sha256Hash, Torrent, TorrentConfig,
+    TorrentContext, TorrentFlags, TorrentMetadata,
 };
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
@@ -111,43 +121,143 @@ pub(crate) fn stats_json() -> serde_json::Value {
 }
 
 pub(crate) async fn resolve_magnet(magnet: &str) -> anyhow::Result<Vec<u8>> {
-    let slot = Arc::new(STREAM_SLOTS.clone().try_acquire_owned()?);
-    let mut builder = FxSession::builder();
-    builder
-        .default_extensions()
+    resolve_magnet_from_peers(magnet, true).await
+}
+
+async fn resolve_magnet_from_peers(magnet: &str, enable_dht: bool) -> anyhow::Result<Vec<u8>> {
+    let ram = Ram {
+        state: Arc::default(),
+        len: 0,
+        limit: 0,
+        piece_size: 16 * 1024,
+        metrics: Metrics::default(),
+        _slot: Arc::new(STREAM_SLOTS.clone().try_acquire_owned()?),
+        arena: Arc::new(ArenaCharge { bytes: 0 }),
+    };
+    let torrent = create_torrent(
+        TorrentMetadata::try_from(magnet.parse::<Magnet>()?)?,
+        TorrentFlags::Metadata,
+        ram,
+        vec![],
+        true,
+        enable_dht,
+    )
+    .await?;
+    let metadata = tokio::time::timeout(Duration::from_secs(50), async {
+        loop {
+            let metadata = torrent.metadata().await?;
+            if metadata.info.is_some() {
+                return Ok::<_, fx_torrent::TorrentError>(metadata);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await??;
+    Ok(Vec::try_from(&metadata)?)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ExtensionPlan {
+    metadata: bool,
+    swarm: bool,
+}
+
+fn extension_plan(
+    metadata: &TorrentMetadata,
+    flags: TorrentFlags,
+    enable_dht: bool,
+) -> ExtensionPlan {
+    let metadata_only =
+        flags.contains(TorrentFlags::Metadata) && !flags.contains(TorrentFlags::DownloadMode);
+    let known_private = metadata.info.as_ref().is_some_and(|info| info.private);
+    let swarm = enable_dht && !metadata_only && !known_private;
+    ExtensionPlan {
+        metadata: flags.contains(TorrentFlags::Metadata) || swarm,
+        swarm,
+    }
+}
+
+async fn create_torrent(
+    metadata: TorrentMetadata,
+    flags: TorrentFlags,
+    ram: Ram,
+    mut operations: Vec<Operation>,
+    discover: bool,
+    enable_dht: bool,
+) -> anyhow::Result<Torrent> {
+    // FX copies one completed piece while flushing its internal cache.
+    let picker_bytes = ram.arena.bytes.saturating_sub(ram.piece_size);
+    let plan = extension_plan(&metadata, flags, enable_dht);
+    let mut request = Torrent::request();
+    request
+        .metadata(metadata)
+        .options(flags)
         .config(
-            SessionConfig::builder()
-                .enable_utp_peer(false)
+            TorrentConfig::builder()
+                .client_name("Pirate Cinema")
                 .peers_lower_limit(4)
                 .peers_upper_limit(12)
                 .peers_in_flight(4)
+                .max_in_flight_pieces(PREFETCH_PIECES)
                 .build(),
         )
-        .disable_session_cache()
-        .storage(move |_| {
-            Ram {
-                state: Arc::default(),
-                len: 0,
-                limit: 0,
-                piece_size: 16 * 1024,
-                metrics: Metrics::default(),
-                _slot: slot.clone(),
-            }
+        .peer_discovery(TcpPeerDiscovery::new().await?.into())
+        .storage(move |_| ram.into())
+        .piece_picker(move |handle, max_outstanding, pool, storage, options| {
+            FxPiecePicker::new(
+                handle,
+                pool,
+                storage,
+                vec![
+                    RarestFirstStrategy::new().into(),
+                    SuggestedOnlyStrategy::new().into(),
+                    SequentialStrategy::new().into(),
+                    PriorityStrategy::new().into(),
+                ],
+                picker_bytes,
+                max_outstanding,
+                options,
+            )
             .into()
         });
-    if let Ok(Ok(dht)) = tokio::time::timeout(
-        Duration::from_secs(8),
-        DhtTracker::builder().default_routing_nodes().build(),
-    )
-    .await
-    {
-        builder.dht(dht);
+    if discover {
+        request.tracker(TrackerClient::new(Duration::from_secs(3)).into());
+        operations.extend([
+            TrackersOperation::new().into(),
+            TrackerPeersOperation::new().into(),
+        ]);
     }
-    let session = builder.build()?;
-    let metadata = session
-        .fetch_magnet(magnet, Duration::from_secs(50))
-        .await?;
-    Ok(Vec::try_from(&metadata)?)
+    if plan.metadata {
+        request.extension(|| MetadataExtension::new().into());
+    }
+    if plan.swarm {
+        request
+            .extension(|| PexExtension::new(Duration::from_secs(90)).into())
+            .extension(|| DontHaveExtension::new().into())
+            .extension(|| HolepunchExtension::new().into());
+    }
+    if enable_dht {
+        match tokio::time::timeout(
+            Duration::from_secs(8),
+            DhtTracker::builder().default_routing_nodes().build(),
+        )
+        .await
+        {
+            Ok(Ok(dht)) => {
+                request.tracker(dht.into());
+                operations.extend([
+                    DhtNodesOperation::new().into(),
+                    DhtPeersOperation::new().into(),
+                ]);
+            }
+            _ => eprintln!("fx-torrent: DHT unavailable; using torrent trackers"),
+        }
+    }
+    operations.push(ConnectPeersOperation::new(false).into());
+    if flags.contains(TorrentFlags::Metadata) {
+        operations.push(MetadataOperation::new(None).into());
+    }
+    Ok(request.operations(operations).build()?)
 }
 
 #[derive(Debug, Default)]
@@ -179,6 +289,7 @@ struct Ram {
     piece_size: usize,
     metrics: Metrics,
     _slot: Arc<OwnedSemaphorePermit>,
+    arena: Arc<ArenaCharge>,
 }
 
 impl Ram {
@@ -255,7 +366,16 @@ impl StorageExtension for Ram {
             ..
         } = &mut *state;
         let page = match pages.entry(*piece) {
-            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Occupied(entry) => {
+                // The page already holds the arena allocation. Any remaining
+                // reservation for this piece would otherwise be counted
+                // twice until a later cleanup path released it.
+                let released = reserved.remove(piece).unwrap_or(0);
+                if released > 0 {
+                    ram_budget::release(released);
+                }
+                entry.into_mut()
+            }
             Entry::Vacant(entry) => {
                 if !reserved.contains_key(piece) && len > self.limit.saturating_sub(*used) {
                     return Err(io::Error::other("RAM storage quota exceeded"));
@@ -307,7 +427,7 @@ type Eviction = (PieceIndex, oneshot::Sender<()>);
 
 #[derive(Debug)]
 struct EvictCompleted {
-    requests: Arc<Mutex<mpsc::Receiver<Eviction>>>,
+    requests: Mutex<mpsc::Receiver<Eviction>>,
     ram: Ram,
 }
 
@@ -349,7 +469,7 @@ struct Server {
     fetch: mpsc::Sender<Fetch>,
     len: usize,
     offset: usize,
-    ram: Ram,
+    piece_size: usize,
     readers: Arc<Semaphore>,
 }
 
@@ -379,11 +499,6 @@ struct Fetcher {
 }
 
 impl Fetcher {
-    fn piece_range(&self, piece: PieceIndex) -> std::ops::Range<usize> {
-        let start = piece.saturating_mul(self.ram.piece_size);
-        start..start + self.ram.piece_len(piece)
-    }
-
     fn page_present(&self, piece: PieceIndex) -> bool {
         self.ram.state.lock().unwrap().pages.contains_key(&piece)
     }
@@ -438,9 +553,14 @@ impl Fetcher {
                 .map_err(io::Error::other)?;
             acks.push(done);
         }
-        for done in acks {
-            let _ = done.await;
-        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for done in acks {
+                done.await.map_err(io::Error::other)?;
+            }
+            Ok::<_, io::Error>(())
+        })
+        .await
+        .map_err(|_| io::Error::other("piece eviction timed out"))??;
         Ok(freed)
     }
 
@@ -448,19 +568,16 @@ impl Fetcher {
     async fn reap_ready(&mut self) {
         let mut done = Vec::new();
         for piece in self.prioritized.clone() {
-            let range = self.piece_range(piece);
-            if self.torrent.has_bytes(&range).await {
+            if self.page_present(piece) && self.torrent.has_piece(&piece).await {
                 done.push(piece);
             }
         }
         if done.is_empty() {
             return;
         }
-        // FX 0.10.3 counts retained completed pieces when detecting endgame.
-        // Keep them in its interested count until they are actually evicted.
         let lowers = done
             .iter()
-            .map(|piece| (*piece, PiecePriority::Normal))
+            .map(|piece| (*piece, PiecePriority::None))
             .collect();
         self.torrent.prioritize_pieces(lowers).await;
         for piece in done {
@@ -479,6 +596,7 @@ impl Fetcher {
     /// of allocating beyond the limit.
     async fn ensure_capacity(&mut self, piece: PieceIndex) -> io::Result<()> {
         let needed = self.ram.piece_len(piece);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
             let (over_local, already_reserved, reserved_total) = {
                 let state = self.ram.state.lock().unwrap();
@@ -537,6 +655,7 @@ impl Fetcher {
             }
             if ram_budget::alloc_limit_bytes() < needed
                 || SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire)
+                || tokio::time::Instant::now() >= deadline
             {
                 return Err(io::Error::other("shared RAM budget unavailable"));
             }
@@ -547,11 +666,6 @@ impl Fetcher {
     /// Ensures the requested piece and a bounded look-ahead window are
     /// prioritized and have reserved RAM capacity.
     async fn ensure_planned(&mut self, piece: PieceIndex) -> io::Result<()> {
-        self.reap_ready().await;
-        let range = self.piece_range(piece);
-        if self.page_present(piece) && self.torrent.has_bytes(&range).await {
-            return Ok(());
-        }
         if self.prioritized.contains(&piece) {
             self.torrent
                 .prioritize_pieces(vec![(piece, PiecePriority::Now)])
@@ -561,7 +675,6 @@ impl Fetcher {
         let window = self.window_pieces();
         let total_pieces = self.ram.len.div_ceil(self.ram.piece_size);
         let mut planned = Vec::new();
-        let mut failure = None;
         for offset in 0..window {
             let candidate = piece + offset;
             if candidate >= total_pieces {
@@ -570,15 +683,15 @@ impl Fetcher {
             if self.prioritized.contains(&candidate) {
                 continue;
             }
-            if self.page_present(candidate)
-                && self.torrent.has_bytes(&self.piece_range(candidate)).await
-            {
+            if self.lru.contains(&candidate) && self.page_present(candidate) {
                 self.lru.retain(|c| *c != candidate);
                 self.lru.push_back(candidate);
                 continue;
             }
             if let Err(error) = self.ensure_capacity(candidate).await {
-                failure = Some(error);
+                if offset == 0 {
+                    return Err(error);
+                }
                 break;
             }
             self.prioritized.push_back(candidate);
@@ -591,65 +704,69 @@ impl Fetcher {
                 },
             ));
         }
-        if let Some(error) = failure {
-            for (candidate, _) in planned {
-                self.prioritized.retain(|c| *c != candidate);
-                self.ram.release_reserved(candidate);
-            }
-            return Err(error);
-        }
         if !planned.is_empty() {
             self.torrent.prioritize_pieces(planned).await;
         }
         Ok(())
     }
 
-    async fn wait_piece(&mut self, piece: PieceIndex) -> io::Result<()> {
-        let range = self.piece_range(piece);
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    async fn serve(mut self, mut requests: mpsc::Receiver<Fetch>) {
+        let mut pending = VecDeque::new();
         loop {
-            self.reap_ready().await;
-            if self.page_present(piece) && self.torrent.has_bytes(&range).await {
-                return Ok(());
-            }
-            if !self.prioritized.contains(&piece) {
-                self.ensure_planned(piece).await?;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                if self.prioritized.contains(&piece) {
-                    self.prioritized.retain(|c| *c != piece);
-                    self.torrent
-                        .prioritize_pieces(vec![(piece, PiecePriority::None)])
-                        .await;
-                    self.ram.release_reserved(piece);
+            let incoming = if pending.is_empty() {
+                requests.recv().await
+            } else {
+                tokio::select! {
+                    request = requests.recv() => request,
+                    _ = tokio::time::sleep(Duration::from_millis(20)) => None,
                 }
-                return Err(io::Error::other("timed out waiting for piece"));
+            };
+            if let Some(request) = incoming {
+                pending.push_back((
+                    request,
+                    tokio::time::Instant::now() + Duration::from_secs(30),
+                    false,
+                ));
+            } else if requests.is_closed() {
+                return;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            self.reap_ready().await;
+            for _ in 0..pending.len() {
+                let (request, deadline, planned) = pending.pop_front().unwrap();
+                if request.reply.is_closed() {
+                    continue;
+                }
+                let piece = request.start / self.ram.piece_size;
+                let result = if self.lru.contains(&piece) && self.page_present(piece) {
+                    self.read_ready(request.start, request.end).await
+                } else if tokio::time::Instant::now() >= deadline {
+                    if self.prioritized.contains(&piece) {
+                        self.prioritized.retain(|candidate| *candidate != piece);
+                        self.torrent
+                            .prioritize_pieces(vec![(piece, PiecePriority::None)])
+                            .await;
+                        self.ram.release_reserved(piece);
+                    }
+                    Err(io::Error::other("timed out waiting for piece"))
+                } else {
+                    if !planned || !self.prioritized.contains(&piece) {
+                        if let Err(error) = self.ensure_planned(piece).await {
+                            let _ = request.reply.send(Err(error));
+                            continue;
+                        }
+                    }
+                    pending.push_back((request, deadline, true));
+                    continue;
+                };
+                let _ = request.reply.send(result);
+            }
         }
     }
 
-    async fn read(&mut self, start: usize, end: usize) -> io::Result<Bytes> {
+    async fn read_ready(&mut self, start: usize, end: usize) -> io::Result<Bytes> {
         let size = self.ram.piece_size;
         let piece = start / size;
         let offset = start % size;
-        let range = self.piece_range(piece);
-        let ready = self.page_present(piece) && self.torrent.has_bytes(&range).await;
-        if !ready {
-            self.ensure_planned(piece).await?;
-            self.wait_piece(piece).await?;
-        }
-        self.reap_ready().await;
-        if self.prioritized.contains(&piece) {
-            self.prioritized.retain(|c| *c != piece);
-            self.torrent
-                .prioritize_pieces(vec![(piece, PiecePriority::Normal)])
-                .await;
-            self.ram.release_reserved(piece);
-        }
-        if !self.page_present(piece) {
-            return Err(io::Error::other("piece page missing after fetch"));
-        }
         self.lru.retain(|candidate| *candidate != piece);
         self.lru.push_back(piece);
         let size = end - start;
@@ -725,15 +842,18 @@ async fn video(State(state): State<Server>, method: Method, headers: HeaderMap) 
                 if start == end {
                     return Ok::<_, io::Error>(None);
                 }
-                let size = state.ram.piece_size;
+                let size = state.piece_size;
                 let next = end
                     .min(start - start % size + size)
                     .min(start.saturating_add(MAX_HTTP_CHUNK));
-                let bytes = state.read(start, next).await.map_err(|error| {
-                    #[cfg(test)]
-                    eprintln!("FX HTTP read failed at {start}..{next}: {error}");
-                    error
-                })?;
+                let bytes = match state.read(start, next).await {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        #[cfg(test)]
+                        eprintln!("FX HTTP read failed at {start}..{next}: {error}");
+                        return Err(error);
+                    }
+                };
                 Ok(Some((bytes, (state, next, end, permit))))
             },
         );
@@ -765,6 +885,7 @@ fn byte_range(value: &HeaderValue, len: usize) -> Option<(usize, usize)> {
     (first <= end).then_some((first, end))
 }
 
+#[derive(Debug)]
 struct ArenaCharge {
     bytes: usize,
 }
@@ -777,31 +898,19 @@ impl Drop for ArenaCharge {
 
 pub(crate) struct Playback {
     pub(crate) url: String,
-    server: JoinHandle<()>,
+    stop_server: Option<oneshot::Sender<()>>,
     fetcher: JoinHandle<()>,
-    session: Option<FxSession>,
-    torrent: TorrentHandle,
-    runtime: tokio::runtime::Handle,
     stats_id: u64,
-    arena: Option<ArenaCharge>,
 }
 
 impl Drop for Playback {
     fn drop(&mut self) {
-        self.server.abort();
         self.fetcher.abort();
+        if let Some(stop) = self.stop_server.take() {
+            let _ = stop.send(());
+        }
         if let Ok(mut registry) = REGISTRY.lock() {
             registry.remove(&self.stats_id);
-        }
-        let arena = self.arena.take();
-        if let Some(session) = self.session.take() {
-            let torrent = self.torrent;
-            self.runtime.spawn(async move {
-                session.remove_torrent(&torrent).await;
-                drop(arena);
-            });
-        } else {
-            drop(arena);
         }
     }
 }
@@ -852,26 +961,27 @@ async fn start(
     let enable_dht = discover && !info.private;
     // Charge the worst-case picker / in-flight arena to the shared ledger
     // before starting the session. Wait for budget instead of oversubscribing.
-    let arena_bytes = ram_budget::session_arena_bytes();
+    let arena_bytes = ram_budget::session_arena_bytes().max(2 * piece_size);
+    let fair_share =
+        (ram_budget::limit_bytes() / STREAM_SLOT_COUNT).min(ram_budget::alloc_limit_bytes());
+    let session_limit = limit.min(fair_share.saturating_sub(arena_bytes));
+    anyhow::ensure!(
+        piece_size <= session_limit,
+        "piece exceeds shared RAM buffer limit"
+    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while !ram_budget::try_reserve(arena_bytes) {
         anyhow::ensure!(
             !SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire),
             "application is shutting down"
         );
+        anyhow::ensure!(
+            tokio::time::Instant::now() < deadline,
+            "shared RAM budget unavailable"
+        );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    let arena_charge = ArenaCharge { bytes: arena_bytes };
-    // Fair-share per-stream quota: a session may use at most half of the
-    // configured RAM buffer (minus its arena), so two concurrent sessions can
-    // never starve each other by hoarding the shared ledger while idle.
-    let fair_share = (ram_budget::limit_bytes() / STREAM_SLOT_COUNT)
-        .saturating_sub(arena_bytes)
-        .min(ram_budget::alloc_limit_bytes().saturating_sub(arena_bytes));
-    let session_limit = limit.min(fair_share);
-    anyhow::ensure!(
-        piece_size <= session_limit,
-        "piece exceeds shared RAM buffer limit"
-    );
+    let arena_charge = Arc::new(ArenaCharge { bytes: arena_bytes });
     let stats_id = NEXT_STATS_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut initial = Pieces::default();
     initial.arena = arena_bytes;
@@ -884,69 +994,25 @@ async fn start(
         piece_size,
         metrics: Metrics::default(),
         _slot: Arc::new(slot),
+        arena: arena_charge,
     };
-    let storage = ram.clone();
     let (evict, eviction_requests) = mpsc::channel(128);
-    let eviction_requests = Arc::new(Mutex::new(eviction_requests));
-    let eviction_ram = ram.clone();
-    let mut operations = vec![
-        TorrentOperationFactory::new(|| CreatePiecesAndFilesOperation::new().into()),
-        TorrentOperationFactory::new(move || {
+    let torrent = create_torrent(
+        metadata,
+        TorrentFlags::DownloadMode | TorrentFlags::Paused,
+        ram.clone(),
+        vec![
+            CreatePiecesAndFilesOperation::new().into(),
             EvictCompleted {
-                requests: eviction_requests.clone(),
-                ram: eviction_ram.clone(),
+                requests: Mutex::new(eviction_requests),
+                ram: ram.clone(),
             }
-            .into()
-        }),
-    ];
-    if discover {
-        operations.extend([
-            TorrentOperationFactory::new(|| TrackersOperation::new().into()),
-            TorrentOperationFactory::new(|| TrackerPeersOperation::new().into()),
-        ]);
-    }
-    if enable_dht {
-        operations.extend([
-            TorrentOperationFactory::new(|| DhtNodesOperation::new().into()),
-            TorrentOperationFactory::new(|| DhtPeersOperation::new().into()),
-        ]);
-    }
-    operations.push(TorrentOperationFactory::new(|| {
-        ConnectPeersOperation::new(false).into()
-    }));
-    let mut builder = FxSession::builder();
-    builder
-        .config(
-            SessionConfig::builder()
-                .client_name("Pirate Cinema")
-                .enable_utp_peer(false)
-                .peers_lower_limit(4)
-                .peers_upper_limit(12)
-                .peers_in_flight(4)
-                .max_in_flight_pieces(PREFETCH_PIECES)
-                .build(),
-        )
-        .disable_session_cache()
-        .operations(operations)
-        .storage(move |_| storage.clone().into());
-    if enable_dht {
-        builder.default_extensions();
-        match tokio::time::timeout(
-            Duration::from_secs(8),
-            DhtTracker::builder().default_routing_nodes().build(),
-        )
-        .await
-        {
-            Ok(Ok(dht)) => {
-                builder.dht(dht);
-            }
-            _ => eprintln!("fx-torrent: DHT unavailable; using torrent trackers"),
-        }
-    }
-    let session = builder.build()?;
-    let torrent = session
-        .add_torrent_from_info(metadata, TorrentFlags::DownloadMode | TorrentFlags::Paused)
-        .await?;
+            .into(),
+        ],
+        discover,
+        enable_dht,
+    )
+    .await?;
     let file_matches = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let files = torrent.files().await;
@@ -982,32 +1048,28 @@ async fn start(
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let route = format!("/fx/{hash}/stream/{id}");
     let url = format!("http://{}{route}", listener.local_addr()?);
-    let (fetch, mut requests) = mpsc::channel::<Fetch>(MAX_READERS);
-    let handle = torrent.handle();
-    let mut fetcher = Fetcher {
+    let (fetch, requests) = mpsc::channel::<Fetch>(MAX_READERS);
+    let fetcher = Fetcher {
         torrent,
         ram: ram.clone(),
         evict,
         lru: VecDeque::new(),
         prioritized: VecDeque::new(),
     };
-    let fetcher = tokio::spawn(async move {
-        while let Some(request) = requests.recv().await {
-            if !request.reply.is_closed() {
-                let result = fetcher.read(request.start, request.end).await;
-                let _ = request.reply.send(result);
-            }
-        }
-    });
+    let fetcher = tokio::spawn(fetcher.serve(requests));
     let app = Router::new().route(&route, get(video)).with_state(Server {
         fetch,
         len: extent.len(),
         offset: extent.start,
-        ram,
+        piece_size,
         readers: Arc::new(Semaphore::new(MAX_READERS)),
     });
-    let server = tokio::spawn(async move {
-        if let Err(error) = axum::serve(listener, app).await {
+    let (stop_server, shutdown) = oneshot::channel();
+    tokio::spawn(async move {
+        let server = axum::serve(listener, app).with_graceful_shutdown(async {
+            let _ = shutdown.await;
+        });
+        if let Err(error) = server.await {
             eprintln!("fx-torrent HTTP: {error}");
         }
     });
@@ -1017,13 +1079,9 @@ async fn start(
     );
     Ok(Playback {
         url,
-        server,
+        stop_server: Some(stop_server),
         fetcher,
-        session: Some(session),
-        torrent: handle,
-        runtime: tokio::runtime::Handle::current(),
         stats_id,
-        arena: Some(arena_charge),
     })
 }
 
@@ -1081,6 +1139,7 @@ mod tests {
     async fn large_owned_fixture_streams_and_refetches_evicted_bytes() -> anyhow::Result<()> {
         use anyhow::Context;
         use std::io::{Read, Seek, SeekFrom};
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let _lock = TEST_BUDGET_LOCK.lock().await;
         let _restore = RestoreLimit(ram_budget::limit_bytes());
         ram_budget::set_limit_bytes(ram_budget::HARD_LIMIT_BYTES);
@@ -1136,31 +1195,60 @@ mod tests {
             });
         }
         let playback = start(&metadata, 0..len, len, &hash, 0, CACHE_PER_STREAM, &peers).await?;
+        let progress = Arc::new(AtomicUsize::new(0));
+        let lane = len.div_ceil(piece * MAX_READERS) * piece;
+        let mut readers = tokio::task::JoinSet::new();
+        for first in (0..len).step_by(lane) {
+            let last = (first + lane).min(len) - 1;
+            let path = path.clone();
+            let url = playback.url.clone();
+            let progress = progress.clone();
+            readers.spawn_blocking(move || -> anyhow::Result<()> {
+                let agent: ureq::Agent = ureq::Agent::config_builder()
+                    .timeout_global(Some(Duration::from_secs(1800)))
+                    .build()
+                    .into();
+                let mut original = std::fs::File::open(path)?;
+                original.seek(SeekFrom::Start(first as u64))?;
+                let mut reply = agent
+                    .get(&url)
+                    .header("Range", format!("bytes={first}-{last}"))
+                    .call()?;
+                assert_eq!(reply.status().as_u16(), 206);
+                let mut response = reply.body_mut().as_reader();
+                let mut expected = vec![0; MAX_HTTP_CHUNK];
+                let mut actual = vec![0; MAX_HTTP_CHUNK];
+                for start in (first..=last).step_by(MAX_HTTP_CHUNK) {
+                    let count = MAX_HTTP_CHUNK.min(last + 1 - start);
+                    original.read_exact(&mut expected[..count])?;
+                    response.read_exact(&mut actual[..count]).with_context(|| {
+                        format!("HTTP stream at byte {start}: {}", super::stats_json())
+                    })?;
+                    assert!(actual[..count] == expected[..count], "byte offset {start}");
+                    assert!(ram_budget::used_bytes() <= ram_budget::HARD_LIMIT_BYTES);
+                    let before = progress.fetch_add(count, Ordering::Relaxed);
+                    if before / (128 * MIB) != (before + count) / (128 * MIB) {
+                        eprintln!("Verified {} MiB", (before + count) / MIB);
+                    }
+                }
+                assert_eq!(response.read(&mut actual[..1])?, 0);
+                Ok(())
+            });
+        }
+        while let Some(result) = readers.join_next().await {
+            result??;
+        }
+        assert_eq!(progress.load(Ordering::Relaxed), len);
+        let before_seek = super::stats_json();
+        assert!(before_seek["evictions"].as_u64().unwrap() > 0);
         let url = playback.url.clone();
         tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
             let agent: ureq::Agent = ureq::Agent::config_builder()
-                .timeout_global(Some(Duration::from_secs(1800)))
+                .timeout_global(Some(Duration::from_secs(60)))
                 .build()
                 .into();
             let mut original = std::fs::File::open(path)?;
-            let mut reply = agent.get(&url).call()?;
-            let mut response = reply.body_mut().as_reader();
             let mut expected = vec![0; MAX_HTTP_CHUNK];
-            let mut actual = vec![0; MAX_HTTP_CHUNK];
-            for start in (0..len).step_by(MAX_HTTP_CHUNK) {
-                let count = MAX_HTTP_CHUNK.min(len - start);
-                original.read_exact(&mut expected[..count])?;
-                response.read_exact(&mut actual[..count]).with_context(|| {
-                    format!("HTTP stream at byte {start}: {}", super::stats_json())
-                })?;
-                assert!(actual[..count] == expected[..count], "byte offset {start}");
-                assert!(ram_budget::used_bytes() <= ram_budget::HARD_LIMIT_BYTES);
-                if start % (128 * MIB) == 0 {
-                    eprintln!("Verified {} MiB", start / MIB);
-                }
-            }
-            assert_eq!(response.read(&mut actual[..1])?, 0);
-            assert!(super::stats_json()["evictions"].as_u64().unwrap_or(0) > 0);
             for offset in [0, len - MAX_HTTP_CHUNK, 0] {
                 original.seek(SeekFrom::Start(offset as u64))?;
                 original.read_exact(&mut expected)?;
@@ -1177,6 +1265,10 @@ mod tests {
             Ok(())
         })
         .await??;
+        assert!(
+            super::stats_json()["downloaded_bytes"].as_u64().unwrap()
+                > before_seek["downloaded_bytes"].as_u64().unwrap()
+        );
         eprintln!("Peak charged streaming bytes: {}", ram_budget::peak_bytes());
         assert!(ram_budget::peak_bytes() <= ram_budget::HARD_LIMIT_BYTES);
         drop(playback);
@@ -1204,8 +1296,8 @@ mod tests {
         if &handshake[..20] != b"\x13BitTorrent protocol"
             || !handshake[28..48]
                 .iter()
-                .zip(hash.as_bytes().chunks_exact(2))
-                .all(|(byte, pair)| format!("{byte:02x}").as_bytes() == pair)
+                .zip(hash.as_bytes().as_chunks::<2>().0)
+                .all(|(byte, pair)| format!("{byte:02x}").as_bytes() == pair.as_slice())
         {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "wrong torrent"));
         }
@@ -1222,7 +1314,8 @@ mod tests {
         socket.write_u32((bitfield.len() + 1) as u32).await?;
         socket.write_u8(5).await?;
         socket.write_all(&bitfield).await?;
-        socket.write_all(&[0, 0, 0, 1, 1]).await?;
+        // A keepalive immediately before unchoke must preserve ordering.
+        socket.write_all(&[0, 0, 0, 0, 0, 0, 0, 1, 1]).await?;
 
         let mut message = [0; 4096];
         let mut response = vec![0; 13 + 16 * 1024];
@@ -1269,6 +1362,7 @@ mod tests {
             .config(TorrentConfig::builder().path(owned).build())
             .options(TorrentFlags::SeedMode | TorrentFlags::UploadMode)
             .peer_discovery(discovery.into())
+            .extension(|| MetadataExtension::new().into())
             .operations(vec![
                 CreatePiecesAndFilesOperation::new().into(),
                 FileValidationOperation::new().into(),
@@ -1309,6 +1403,37 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         assert_eq!(ram_budget::used_bytes(), 0, "shared buffer did not release");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn magnet_receives_metadata_from_a_loopback_peer() -> anyhow::Result<()> {
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let directory = tempfile::tempdir()?;
+        let movie = vec![47; 16 * 1024];
+        let metadata = fixture_torrent(&[("movie.mp4", movie.clone())], movie.len());
+        let parsed = TorrentMetadata::try_from(metadata.as_slice())?;
+        let hash = parsed.info_hash.v1_as_str().unwrap();
+        std::fs::create_dir(directory.path().join("fixture"))?;
+        std::fs::write(directory.path().join("fixture/movie.mp4"), movie)?;
+        let (_seed, peer) = spawn_seed(directory.path(), &metadata, 1).await?;
+
+        let mut compact_response = b"d8:intervali60e5:peers6:".to_vec();
+        compact_response.extend_from_slice(&[127, 0, 0, 1]);
+        compact_response.extend_from_slice(&peer.port().to_be_bytes());
+        compact_response.push(b'e');
+        let tracker = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let port = tracker.local_addr()?.port();
+        let router = Router::new().route("/announce", get(move || async move { compact_response }));
+        let tracker = tokio::spawn(async move { axum::serve(tracker, router).await });
+        let magnet =
+            format!("magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A{port}%2Fannounce");
+        let result = resolve_magnet_from_peers(&magnet, false).await;
+        tracker.abort();
+        let bytes = result?;
+        let fetched = TorrentMetadata::try_from(bytes.as_slice())?;
+        assert_eq!(fetched.info_hash, parsed.info_hash);
+        assert!(fetched.info.is_some());
+        Ok(())
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1576,6 +1701,215 @@ mod tests {
         wait_released().await;
         assert_eq!(super::stats_json()["sessions"], 0);
         drop(seeds);
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn writing_into_existing_page_releases_its_reservation() -> anyhow::Result<()> {
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let piece = 16 * 1024;
+        let before = ram_budget::used_bytes();
+        assert!(ram_budget::try_reserve(2 * piece));
+        let mut initial = Pieces::default();
+        initial.pages.insert(0, vec![0u8; piece].into_boxed_slice());
+        initial.used = piece;
+        initial.reserved.insert(0, piece);
+        let state = Arc::new(Mutex::new(initial));
+        let ram = Ram {
+            state: state.clone(),
+            len: piece,
+            limit: 4 * piece,
+            piece_size: piece,
+            metrics: Metrics::default(),
+            _slot: Arc::new(STREAM_SLOTS.clone().try_acquire_owned()?),
+            arena: Arc::new(ArenaCharge { bytes: 0 }),
+        };
+        let payload = vec![0x5A; 1024];
+        assert_eq!(
+            StorageExtension::write(&ram, &payload, &0, 0).await?,
+            payload.len()
+        );
+        {
+            let state = state.lock().unwrap();
+            assert!(state.reserved.is_empty());
+            assert_eq!(state.pages[&0][..payload.len()], payload[..]);
+        }
+        assert_eq!(ram_budget::used_bytes(), before + piece);
+        drop(ram);
+        drop(state);
+        assert_eq!(ram_budget::used_bytes(), before);
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn buffer_status_reports_effective_headroom_for_small_limits() {
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let _restore = RestoreLimit(ram_budget::limit_bytes());
+        for (limit_mib, headroom_mib) in [(16, 2), (64, 8), (1536, 32)] {
+            let applied = crate::desktop_engine::set_buffer_limit_mib(limit_mib);
+            assert_eq!(applied, limit_mib);
+            let status = crate::desktop_engine::buffer_status();
+            assert_eq!(status["limit_bytes"], (limit_mib as u64) * MIB as u64);
+            assert_eq!(
+                status["headroom_reserve_bytes"],
+                (headroom_mib as u64) * MIB as u64,
+                "unexpected headroom reserve for {limit_mib} MiB limit"
+            );
+        }
+    }
+
+    #[test]
+    fn extension_plan_keeps_private_and_metadata_only_sessions_minimal() {
+        let bytes = fixture_torrent(&[("movie.mp4", vec![7; 16 * 1024])], 16 * 1024);
+        let public = TorrentMetadata::try_from(bytes.as_slice()).unwrap();
+        let mut private = public.clone();
+        private.info.as_mut().unwrap().private = true;
+
+        let metadata_only = extension_plan(&public, TorrentFlags::Metadata, false);
+        assert_eq!(
+            metadata_only,
+            ExtensionPlan {
+                metadata: true,
+                swarm: false
+            }
+        );
+        let metadata_with_dht = extension_plan(&public, TorrentFlags::Metadata, true);
+        assert_eq!(
+            metadata_with_dht,
+            ExtensionPlan {
+                metadata: true,
+                swarm: false
+            }
+        );
+        let public_download = extension_plan(
+            &public,
+            TorrentFlags::DownloadMode | TorrentFlags::Paused,
+            true,
+        );
+        assert_eq!(
+            public_download,
+            ExtensionPlan {
+                metadata: true,
+                swarm: true
+            }
+        );
+        let private_download = extension_plan(
+            &private,
+            TorrentFlags::DownloadMode | TorrentFlags::Paused,
+            true,
+        );
+        assert_eq!(
+            private_download,
+            ExtensionPlan {
+                metadata: false,
+                swarm: false
+            }
+        );
+        let local_only = extension_plan(
+            &public,
+            TorrentFlags::DownloadMode | TorrentFlags::Paused,
+            false,
+        );
+        assert_eq!(
+            local_only,
+            ExtensionPlan {
+                metadata: false,
+                swarm: false
+            }
+        );
+    }
+    #[tokio::test]
+    async fn completed_unwanted_pieces_do_not_trigger_endgame() -> anyhow::Result<()> {
+        let piece_size = 16 * 1024;
+        let bytes = fixture_torrent(&[("movie.mp4", vec![1; 3 * piece_size])], piece_size);
+        let metadata = TorrentMetadata::try_from(bytes.as_slice())?;
+        let hash = metadata.info_hash.clone();
+        let _torrent = Torrent::request()
+            .metadata(metadata)
+            .storage(|_| fx_torrent::storage::MemoryStorage::new().into())
+            .piece_picker(move |handle, max, pool, storage, options| {
+                let mut picker =
+                    FxPiecePicker::new(handle, pool, storage, vec![], piece_size, max, options);
+                let pieces = (0..3)
+                    .map(|id| fx_torrent::Piece::new(hash.clone(), id, id * piece_size, piece_size))
+                    .collect::<Vec<_>>();
+                picker.set_pieces(&pieces);
+                for id in 0..2 {
+                    picker.set_completed(&id);
+                    picker.set_priority(&id, PiecePriority::None);
+                }
+                assert!(!picker.is_end_game());
+                picker.into()
+            })
+            .build()?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn ranges_continue_on_another_peer_after_disconnect() -> anyhow::Result<()> {
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("movie.mp4");
+        let piece = 64 * 1024;
+        let movie: Arc<[u8]> = (0..16 * piece)
+            .map(|offset| ((offset >> 8) % 251) as u8)
+            .collect();
+        let len = movie.len();
+        std::fs::write(&path, &movie)?;
+        let metadata = fixture_torrent(&[("movie.mp4", movie.to_vec())], piece);
+        let parsed = TorrentMetadata::try_from(metadata.as_slice())?;
+        let hash = parsed.info_hash.v1_as_str().unwrap().to_ascii_lowercase();
+        let primary = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let secondary = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let peers = [primary.local_addr()?, secondary.local_addr()?];
+        let first = tokio::spawn({
+            let path = path.clone();
+            let hash = hash.clone();
+            async move {
+                let (socket, _) = primary.accept().await?;
+                serve_owned_fixture(socket, &path, &hash, piece, len, b'0').await
+            }
+        });
+        let playback = start(&metadata, 0..len, len, &hash, 0, 4 * piece, &peers).await?;
+        let url = playback.url.clone();
+        let expected = movie.clone();
+        tokio::task::spawn_blocking(move || fetch_range(&url, &expected, 0, piece - 1)).await??;
+        first.abort();
+        let _ = first.await;
+        let url = playback.url.clone();
+        let expected = movie.clone();
+        let far =
+            tokio::task::spawn_blocking(move || fetch_range(&url, &expected, len - piece, len - 1));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let last = len / piece - 1;
+            loop {
+                let waiting = REGISTRY
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .any(|(_, _, state, _)| state.lock().unwrap().reserved.contains_key(&last));
+                if waiting {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await?;
+        let url = playback.url.clone();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::task::spawn_blocking(move || fetch_range(&url, &movie, 0, piece - 1)),
+        )
+        .await???;
+        let backup = tokio::spawn(async move {
+            while let Ok((socket, _)) = secondary.accept().await {
+                let _ = serve_owned_fixture(socket, &path, &hash, piece, len, b'1').await;
+            }
+        });
+        far.await??;
+        drop(playback);
+        backup.abort();
+        wait_released().await;
         Ok(())
     }
 }

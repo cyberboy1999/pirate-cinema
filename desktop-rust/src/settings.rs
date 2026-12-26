@@ -124,7 +124,8 @@ pub fn save_preferences(path: &Path, preferences: &Preferences) -> Result<(), St
     value["torznab_api_key"] = serde_json::json!(preferences.torznab_api_key.trim());
     value["close_to_tray"] = serde_json::json!(preferences.close_to_tray);
     value["cover_mode"] = serde_json::json!(preferences.cover_mode.as_str());
-    value["buffer_limit_mib"] = serde_json::json!(clamp_buffer_limit_mib(preferences.buffer_limit_mib));
+    value["buffer_limit_mib"] =
+        serde_json::json!(clamp_buffer_limit_mib(preferences.buffer_limit_mib));
     write_settings(path, &value)
 }
 

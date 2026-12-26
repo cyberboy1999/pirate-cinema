@@ -1726,7 +1726,8 @@ pub fn Settings(
             cover_mode: cover_mode(),
             buffer_limit_mib: settings::clamp_buffer_limit_mib(buffer_limit_mib()),
         };
-        let applied = pirate_cinema_core::desktop_engine::set_buffer_limit_mib(next.buffer_limit_mib);
+        let applied =
+            pirate_cinema_core::desktop_engine::set_buffer_limit_mib(next.buffer_limit_mib);
         buffer_limit_mib.set(applied);
         status.set(
             match settings_path().and_then(|path| settings::save_preferences(&path, &next)) {
@@ -1740,9 +1741,10 @@ pub fn Settings(
     };
     use_future(move || async move {
         loop {
-            let stats = tokio::task::spawn_blocking(pirate_cinema_core::desktop_engine::buffer_status)
-                .await
-                .unwrap_or_else(|_| pirate_cinema_core::desktop_engine::buffer_status());
+            let stats =
+                tokio::task::spawn_blocking(pirate_cinema_core::desktop_engine::buffer_status)
+                    .await
+                    .unwrap_or_else(|_| pirate_cinema_core::desktop_engine::buffer_status());
             buffer_stats.set(stats);
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }

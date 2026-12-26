@@ -1,6 +1,7 @@
 //! Bounded segment storage for experimental FX streams. The quota follows the
 //! response body, so evicting an in-flight response does not return its slot.
 use super::{command, nvenc_available, reply, video_encoding_args, Video, SEGMENT};
+use crate::ram_budget;
 use axum::{
     body::Bytes,
     http::{header, StatusCode},
@@ -17,7 +18,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use crate::ram_budget;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const CACHE_ENTRIES: usize = 2;
