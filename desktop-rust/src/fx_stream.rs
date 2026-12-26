@@ -1311,6 +1311,68 @@ mod tests {
         assert_eq!(ram_budget::used_bytes(), 0, "shared buffer did not release");
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn stalled_playback_releases_reservations_and_can_restart() -> anyhow::Result<()> {
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let directory = tempfile::tempdir()?;
+        let movie = vec![47; 64 * 1024];
+        let metadata = fixture_torrent(&[("movie.mp4", movie.clone())], 16 * 1024);
+        let parsed = TorrentMetadata::try_from(metadata.as_slice())?;
+        let hash = parsed.info_hash.v1_as_str().unwrap().to_ascii_lowercase();
+        let stalled_peer = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let playback = start(
+            &metadata,
+            0..movie.len(),
+            movie.len(),
+            &hash,
+            0,
+            CACHE_PER_STREAM,
+            &[stalled_peer.local_addr()?],
+        )
+        .await?;
+        let url = playback.url.clone();
+        let response = tokio::task::spawn_blocking(move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(8)))
+                .build()
+                .into();
+            agent
+                .get(&url)
+                .call()
+                .and_then(|mut response| response.body_mut().read_to_vec())
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while super::stats_json()["torrent_reserved_bytes"] == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await?;
+        drop(playback);
+        drop(stalled_peer);
+        assert!(response.await?.is_err());
+        wait_released().await;
+
+        std::fs::create_dir(directory.path().join("fixture"))?;
+        std::fs::write(directory.path().join("fixture/movie.mp4"), &movie)?;
+        let (_seed, peer) = spawn_seed(directory.path(), &metadata, 4).await?;
+        let playback = start(
+            &metadata,
+            0..movie.len(),
+            movie.len(),
+            &hash,
+            0,
+            CACHE_PER_STREAM,
+            &[peer],
+        )
+        .await?;
+        let url = playback.url.clone();
+        tokio::task::spawn_blocking(move || fetch_range(&url, &movie, 0, movie.len() - 1))
+            .await??;
+        drop(playback);
+        wait_released().await;
+        Ok(())
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn crosses_file_and_piece_boundaries_after_eviction() -> anyhow::Result<()> {
         let _lock = TEST_BUDGET_LOCK.lock().await;
