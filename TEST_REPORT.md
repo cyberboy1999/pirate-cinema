@@ -39,3 +39,44 @@ Across three published AppImage startup samples per variant, median peak process
 - The AppImage migration unit test passed independently. It covers the SQLite catalog, copied settings, rejection of a repeated import, rejection of invalid input and preservation of the existing profile.
 - The GNOME 50 runtime probed a generated video with AVC and two AAC audio tracks, sought to five seconds, selected the second audio track and produced an HLS playlist and segments.
 - Desktop and AppStream metadata validation passed. The first Flatpak package build reached SDK setup but this host rejected the rofiles-fuse mount; the build now uses flatpak-builder's file-copy mode.
+
+## Repeat runs in the unlocked CachyOS session
+
+Three alternating before/after runs used the same 600-card SQLite data, explicitly selected poster mode, the same native debug build settings, WebKitGTK 2.54.6, the XWayland backend and the same 1440×900 app window. The physical OS was CachyOS. The baseline displayed its first frame but then stopped reporting scroll events in every run. Baseline p95 during scrolling is therefore unavailable.
+
+| Metric, median of three runs | Baseline | Optimized |
+| --- | ---: | ---: |
+| First WebView frames | 392.7 ms | 376.5 ms |
+| Library preparation | 601.5 ms | 50.5 ms |
+| Peak process-tree RSS | 2180.8 MiB | 550.4 MiB |
+| Average app CPU over the run, % of one logical CPU | 93.5% | 5.5% |
+| Scroll frame interval p95 | unavailable | 22 ms |
+| Scroll UI timer delay p95 | unavailable | 16 ms |
+| Events showing actual scroll | 0 in each run | 394–398 per run |
+
+The earlier GUI timeouts included runs where KDE ScreenSaver reported a locked session and runs under competing builds. The controlled measurements above were repeated in the unlocked session without package compilation. They demonstrate the cached-poster workload and its fix. The historical pre-reset profile was unavailable, so its original cause remains unverified.
+
+## 1.0.2 candidate packages
+
+- **AppImage, real CachyOS Wayland:** the published-format bundle launched with the synthetic profile using extraction, and the same bundle's extracted AppRun launched on a clean profile with first frames in 685 ms. The candidate binary was built on Ubuntu 24.04 and its highest referenced GLIBC symbol version is 2.39. A read-only /tmp in one diagnostic run caused a GTK icon-loader abort; that was a test harness restriction and the clean rerun with private writable /tmp passed.
+- **Flatpak, real CachyOS Wayland:** built from source inside GNOME SDK 50 with Cargo locked/offline and installed the local bundle. The standard manifest permits IPC/network, Wayland with fallback X11, PulseAudio and DRI. It does not grant filesystem or session-bus access. The clean profile rendered first frames, and the 600-card package run reached first frames in 705 ms. Its scroll p95 was 72 ms, above the controlled XWayland threshold, so package-wide scroll acceptance remains open. Overriding the network permission inside the Flatpak prevented the WebView from reaching first frames in these runs; the normal manifest launch passed.
+- **Debian 12 userspace:** on the CachyOS kernel in a separate user namespace, the same installed Flatpak showed the `Pirate Cinema 1.0.2` window and emitted first WebView frames on Xvfb. The test environment's glibc was 2.36; the GNOME runtime's glibc was 2.42. This was an older userspace smoke test, not a physical Debian desktop or a portal test.
+- **Flatpak persistence and file grants:** reinstalling the same bundle retained the SQLite file byte-for-byte. The existing migration unit test passed on a backup containing the catalog and settings, including a rejected second import. Atomic no-clobber rename succeeded inside the sandbox with an ephemeral Documents Portal grant for a file and separately for a directory. Full GUI import and a version-to-version upgrade are still separate verification items.
+- **Flatpak playback, real CachyOS Wayland:** the owner launched an 18-second generated local fixture in the packaged app. The loopback tracker and peer served the complete 560,171-byte file. SQLite stored 18 seconds of played duration and Russian audio track 2. Seek position and graceful shutdown require confirmation from the owner or a timed diagnostic event.
+- **Windows:** no Windows runtime was available for actual NSIS/WebView2 regression tests. No Windows candidate package is marked verified. No release, push or tag has been published.
+
+Candidate SHA-256 digests:
+
+```text
+afd30ee7fd0618309e6db5a51db8dfd85dbcb9ecdfcab2bb12433328f4a26a10  Pirate-Cinema-1.0.2-x86_64.AppImage
+967cff734c3cfd5a15cd37cb996bb338d4cfdf76bf6814724227287c5c2fc19f  Pirate-Cinema-1.0.2-x86_64.flatpak
+```
+
+The packaged application source is identical between AppImage build commit `faefec6` and Flatpak build commit `05a33f2`. The latter changes the Flatpak linker search path and the AppImage CI runner baseline. The package output contains `BUILD_INFO.txt` with full source and runtime revisions and a checked `SHA256SUMS`.
+
+## Candidate automated checks
+
+- `cargo fmt -- --check` and `cargo clippy --locked --offline --all-targets --all-features -- -D warnings` passed on CachyOS.
+- `cargo test --locked --offline` passed on 1.0.2 in an isolated network namespace with loopback: 83 library and 13 desktop tests passed, with 8 ignored.
+- The opt-in 1568 MiB owned MP4 test ran two FX sessions, verified 206 ranges against source bytes, re-fetched evicted data, and released all reservations. Peak charged memory was exactly 1441 MiB. The test ran with disk mounts read-only and a private tmpfs.
+- All seven JavaScript controller test files passed. The Python Download Center tests passed with the Flatpak package classification. Desktop metadata, AppStream validation, and release workflow YAML parsing passed.

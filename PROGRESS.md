@@ -8,3 +8,7 @@
 - Reproduced synchronous library preparation at a median 610 ms on the 600-card case. The optimized worker and on-demand cached posters reduced preparation to 55 ms in the two successful optimized runs; startup outliers still need tracing.
 - Added SDK source packaging and staged AppImage backup import. Flatpak uses runtime FFmpeg/ffprobe and GStreamer; only the missing tray and xdo libraries are app modules.
 - Added a Flatpak job and download classification without publishing. Bumped the local candidate to 1.0.2. The release-quality build and repeat GUI tests remain in progress.
+
+- Built both Linux 1.0.2 bundles and verified SHA-256. Verified real GUI launches on CachyOS and Flatpak on Debian 12 userspace with glibc 2.36. Cloud CI and Windows checks were not run.
+- Repeated the 600-card test three times per variant in the unlocked CachyOS session. Poster preparation fell from 601.5 ms to 50.5 ms. The baseline did not report scrolling; the fixed build reached 22 ms p95 on XWayland. Native Wayland Flatpak p95 still needs investigation.
+- Passed locked offline candidate tests and strict Clippy. The opt-in two-session test reached exactly 1441 MiB of charged buffer and returned to zero reservations. Local package playback recorded both progress and the selected Russian audio track.

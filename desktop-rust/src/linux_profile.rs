@@ -132,14 +132,21 @@ fn snapshot(source: &Path, target: &Path, queries: &[&str]) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::create_local_backup;
+    use crate::history::{create_local_backup, CollectionList};
 
     #[test]
     fn imports_complete_catalog_once_and_keeps_existing_profile() {
         let source = tempfile::tempdir().unwrap();
         let destination = tempfile::tempdir().unwrap();
         let db_path = source.path().join("history.sqlite");
-        HistoryStore::open(&db_path).unwrap();
+        let hash = "3ac4b0d1db9cd95eacd59d37cb996bb338d4cfdf";
+        let history = HistoryStore::open(&db_path).unwrap();
+        history.mark_played(hash, 1, "fixture.mp4", None).unwrap();
+        history.save_progress(hash, 1, 21, 60).unwrap();
+        history
+            .set_collection(hash, CollectionList::Favorites, true)
+            .unwrap();
+        drop(history);
         Connection::open(&db_path)
             .unwrap()
             .execute_batch(
@@ -163,6 +170,11 @@ mod tests {
             .query_row("SELECT title FROM engine_library", [], |row| row.get(0))
             .unwrap();
         assert_eq!(title, "Fixture");
+        let history = HistoryStore::open(&imported.join("history.sqlite")).unwrap();
+        assert_eq!(history.recently_played(1).unwrap()[0].playback_timecode, 21);
+        assert!(history
+            .collection_contains(hash, CollectionList::Favorites)
+            .unwrap());
         assert_eq!(
             read_object(&imported, "settings.json").unwrap()["language"],
             "en"
