@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Pirate Cinema
+Comment=Local media library and player
+Comment[ru]=Локальная медиатека и плеер
+Exec=pirate-cinema %U
+Icon=io.github.cyberboy1999.PirateCinema
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=x-scheme-handler/magnet;
+StartupWMClass=Pirate Cinema

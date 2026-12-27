@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.cyberboy1999.PirateCinema</id>
+  <name>Pirate Cinema</name>
+  <summary>Local media library and player</summary>
+  <summary xml:lang="ru">Локальная медиатека и плеер</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>Organize your local media library, browse covers, and continue playback from where you left off. Pirate Cinema keeps your library and viewing history on your device.</p>
+    <p xml:lang="ru">Организуйте локальную медиатеку, просматривайте обложки и продолжайте воспроизведение с сохранённой позиции. Медиатека и история просмотра хранятся на вашем устройстве.</p>
+  </description>
+  <launchable type="desktop-id">io.github.cyberboy1999.PirateCinema.desktop</launchable>
+  <url type="homepage">https://github.com/cyberboy1999/pirate-cinema</url>
+  <url type="bugtracker">https://github.com/cyberboy1999/pirate-cinema/issues</url>
+  <developer id="io.github.cyberboy1999"><name>Pirate Cinema contributors</name></developer>
+  <content_rating type="oars-1.1"/>
+</component>

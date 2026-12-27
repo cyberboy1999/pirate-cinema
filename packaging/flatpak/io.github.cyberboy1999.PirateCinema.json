@@ -1,0 +1,72 @@
+{
+  "id": "io.github.cyberboy1999.PirateCinema",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "50",
+  "sdk": "org.gnome.Sdk",
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.rust-stable"
+  ],
+  "command": "pirate-cinema",
+  "finish-args": [
+    "--share=network",
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--socket=pulseaudio",
+    "--device=dri",
+    "--env=PIRATE_CINEMA_FFMPEG=/usr/bin/ffmpeg"
+  ],
+  "cleanup": [
+    "/include",
+    "/lib/pkgconfig",
+    "/share/man",
+    "*.a",
+    "*.la"
+  ],
+  "modules": [
+    "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json",
+    {
+      "name": "libxdo",
+      "buildsystem": "simple",
+      "build-commands": [
+        "make -j${FLATPAK_BUILDER_N_JOBS} PREFIX=/app libxdo.so",
+        "make PREFIX=/app pre-install installlib installheader installpc",
+        "install -Dm644 COPYRIGHT /app/share/licenses/libxdo/COPYRIGHT"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://codeload.github.com/jordansissel/xdotool/tar.gz/eb489de1b4fb3fd0cd935d68ae16ecd4c653ac7d",
+          "sha256": "0b611b3bc25965373882759f81188c6991b3da537443456f7f85cc615e883941"
+        }
+      ]
+    },
+    {
+      "name": "pirate-cinema",
+      "buildsystem": "simple",
+      "build-options": {
+        "append-path": "/usr/lib/sdk/rust-stable/bin",
+        "env": {
+          "CARGO_HOME": "/run/build/pirate-cinema/cargo-home",
+          "CARGO_PROFILE_RELEASE_DEBUG": "0"
+        }
+      },
+      "build-commands": [
+        "pkg-config --exists gtk+-3.0 webkit2gtk-4.1 gstreamer-1.0",
+        "cd desktop-rust && cargo build --release --locked --offline --bin pirate-cinema",
+        "install -Dm755 desktop-rust/target/release/pirate-cinema /app/bin/pirate-cinema",
+        "install -Dm644 packaging/flatpak/io.github.cyberboy1999.PirateCinema.desktop -t /app/share/applications",
+        "install -Dm644 packaging/flatpak/io.github.cyberboy1999.PirateCinema.metainfo.xml -t /app/share/metainfo",
+        "install -Dm644 build/icon.png /app/share/icons/hicolor/512x512/apps/io.github.cyberboy1999.PirateCinema.png",
+        "install -Dm644 LICENSE THIRD_PARTY_NOTICES.md -t /app/share/doc/pirate-cinema",
+        "install -Dm644 desktop-rust/patches/fx-torrent/LICENSE /app/share/doc/pirate-cinema/FX-Torrent-LICENSE"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "source"
+        }
+      ]
+    }
+  ]
+}
