@@ -22,22 +22,24 @@ fn mime(name: &str) -> Option<&'static str> {
     }
 }
 
-fn available(root: &Path, name: &str) -> bool {
-    mime(name).is_some()
-        && root
-            .join(name)
-            .symlink_metadata()
-            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_BYTES)
+fn metadata(root: &Path, name: &str) -> Option<std::fs::Metadata> {
+    mime(name)?;
+    let meta = root.join(name).symlink_metadata().ok()?;
+    (meta.is_file() && meta.len() <= MAX_BYTES).then_some(meta)
 }
 
 pub(super) fn url(root: &Path, name: &str) -> Option<String> {
-    available(root, name).then(|| format!("/{ROUTE}/{name}"))
+    let meta = metadata(root, name)?;
+    let revision = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_nanos());
+    Some(format!("/{ROUTE}/{name}?v={revision}"))
 }
 
 fn read(root: &Path, name: &str) -> Option<(&'static str, Vec<u8>)> {
-    if !available(root, name) {
-        return None;
-    }
+    metadata(root, name)?;
     let mut bytes = Vec::new();
     std::fs::File::open(root.join(name))
         .ok()?
@@ -89,10 +91,9 @@ mod tests {
         std::os::unix::fs::symlink(outside, cache.join("link.jpg")).unwrap();
         std::fs::write(cache.join("normal-1.jpg"), b"poster").unwrap();
 
-        assert_eq!(
-            url(&cache, "normal-1.jpg").as_deref(),
-            Some("/pc-posters/normal-1.jpg")
-        );
+        assert!(url(&cache, "normal-1.jpg")
+            .unwrap()
+            .starts_with("/pc-posters/normal-1.jpg?v="));
         assert_eq!(read(&cache, "normal-1.jpg").unwrap().1, b"poster");
         for name in [
             "../private.jpg",

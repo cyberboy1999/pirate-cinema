@@ -128,6 +128,30 @@ jobs:
           name: linux-release
           path: release-linux/*
 
+  flatpak:
+    needs: quality
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install packaging tools and SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder desktop-file-utils appstream
+          flatpak --user remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08
+      - name: Validate metadata and build Flatpak
+        run: |
+          desktop-file-validate packaging/flatpak/*.desktop
+          appstreamcli validate --no-net packaging/flatpak/*.metainfo.xml
+          packaging/flatpak/build.sh "$RUNNER_TEMP/flatpak"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-release
+          path: ${{ runner.temp }}/flatpak/*.flatpak
+
   arch-smoke:
     needs: linux
     runs-on: ubuntu-latest
@@ -161,7 +185,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [windows, linux, arch-smoke]
+    needs: [windows, linux, flatpak, arch-smoke]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

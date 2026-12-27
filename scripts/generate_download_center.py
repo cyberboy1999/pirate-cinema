@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPOS = {"desktop": "cyberboy1999/pirate-cinema", "android": "cyberboy1999/pirate-cinema-android"}
 START, END = "<!-- DOWNLOAD_CENTER_START -->", "<!-- DOWNLOAD_CENTER_END -->"
 NIGHTLY = re.compile(r"nightly|snapshot|(?:^|[-_ ])(?:alpha|beta|rc|dev)(?:\d|[-_. ]|$)", re.I)
-FORMATS = (".tar.gz", ".tar.xz", ".appimage", ".exe", ".msi", ".zip", ".deb", ".rpm", ".apk", ".apks", ".xapk")
+FORMATS = (".tar.gz", ".tar.xz", ".appimage", ".flatpak", ".exe", ".msi", ".zip", ".deb", ".rpm", ".apk", ".apks", ".xapk")
 THEME = {}
 
 
@@ -91,7 +91,7 @@ def classify(name, edition):
         platform = "Android"
     elif fmt in (".exe", ".msi") or re.search(r"(?:^|[-_])win(?:dows)?(?:[-_.]|\d)", lower):
         platform = "Windows"
-    elif fmt in (".appimage", ".deb", ".rpm") or "linux" in lower:
+    elif fmt in (".appimage", ".flatpak", ".deb", ".rpm") or "linux" in lower:
         platform = "Linux"
     else:
         return None

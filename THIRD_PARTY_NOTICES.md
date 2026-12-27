@@ -22,8 +22,18 @@ component remains governed by its own license.
 - Distributed file: `ffmpeg.exe`
 - SHA-256: `e9fd5e711debab9d680955fc1e38a2c1160fd280b144476cc3f62bc43ef49db1`
 
-Linux packages depend on the distribution-provided FFmpeg instead of
-redistributing it.
+The AppImage uses the distribution-provided FFmpeg. The Flatpak invokes FFmpeg
+and ffprobe from the GNOME 50 runtime. See `/usr/manifest.json` and
+`/usr/share/licenses` in that runtime for its exact sources and license files.
+
+## Flatpak dependencies
+
+- xdotool's libxdo (v3.20211022.1, BSD-3-Clause). The manifest pins the
+  source archive and installs its COPYRIGHT notice.
+- libayatana-appindicator, libayatana-indicator, ayatana-ido and
+  libdbusmenu (LGPL family). Versions and corresponding sources are
+  specified by the pinned Flathub shared-modules recipe, along with its
+  copyright and patch history.
 
 ## Microsoft Visual C++ Redistributable
 

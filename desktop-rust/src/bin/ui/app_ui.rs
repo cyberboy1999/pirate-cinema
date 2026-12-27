@@ -1808,6 +1808,57 @@ pub fn Settings(
             maintenance_busy.set(false);
         });
     };
+    #[cfg(target_os = "linux")]
+    let import_appimage = move |_| {
+        if maintenance_busy() {
+            return;
+        }
+        maintenance_busy.set(true);
+        spawn(async move {
+            let selected = rfd::AsyncFileDialog::new()
+                .set_title(language().pick(
+                    "Выберите резервную копию AppImage",
+                    "Select an AppImage backup",
+                ))
+                .pick_folder()
+                .await;
+            if let Some(directory) = selected {
+                let directory = directory.path().to_owned();
+                let result = tokio::task::spawn_blocking(move || {
+                    pirate_cinema_core::linux_profile::stage_appimage_import(&directory)
+                })
+                .await;
+                status.set(match result {
+                    Ok(Ok(())) => language()
+                        .pick(
+                            "Копия импортирована. Перезапустите приложение, чтобы открыть её.",
+                            "Backup imported. Restart the app to open it.",
+                        )
+                        .into(),
+                    Ok(Err(error)) => error,
+                    Err(error) => error.to_string(),
+                });
+            }
+            maintenance_busy.set(false);
+        });
+    };
+    #[cfg(target_os = "linux")]
+    let appimage_import = pirate_cinema_core::linux_profile::can_import_appimage().then(|| rsx! {
+        button {
+            class: "button secondary",
+            disabled: maintenance_busy(),
+            onclick: import_appimage,
+            {language().pick("Импортировать копию AppImage", "Import AppImage backup")}
+        }
+        p { class: "privacy-note",
+            {language().pick(
+                "После перезапуска откроется импортированный профиль. Текущий профиль останется на диске.",
+                "After restart, the imported profile will open. The current profile stays on disk.",
+            )}
+        }
+    });
+    #[cfg(not(target_os = "linux"))]
+    let appimage_import: Option<Element> = None;
     let check_update = move |_| {
         if maintenance_busy() {
             return;
@@ -2040,6 +2091,7 @@ pub fn Settings(
                                     button { class: "button primary", disabled: busy(), onclick: move |event| on_sync.call(event), Icon { name: "refresh", size: 15 } {language().pick("Обновить описания и постеры", "Refresh descriptions and posters")} }
                                     button { class: "button secondary", disabled: maintenance_busy(), onclick: create_backup, Icon { name: "folder", size: 15 } {language().pick("Создать резервную копию", "Create backup")} }
                                 }
+                                {appimage_import}
                                 if !metadata_status().is_empty() { div { class: "app-notice", "{metadata_status()}" } }
                             }
                             section { class: "settings-card",

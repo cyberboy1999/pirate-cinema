@@ -47,6 +47,10 @@ pub fn profile_dir() -> Result<PathBuf, String> {
     if let Some(root) = std::env::var_os("PIRATE_CINEMA_DATA_DIR") {
         return Ok(root.into());
     }
+    #[cfg(all(target_os = "linux", feature = "desktop"))]
+    if let Some(root) = crate::linux_profile::active_flatpak_profile() {
+        return Ok(root);
+    }
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))

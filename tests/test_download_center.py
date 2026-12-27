@@ -41,6 +41,10 @@ class DownloadCenterTests(unittest.TestCase):
                 self.assertEqual((result['platform'], result['architecture']), (platform, architecture))
         self.assertEqual(dc.classify('Cinema-linux-armhf.tar.gz', 'desktop')['type'], 'Archive')
         self.assertEqual(dc.classify('Cinema-Web-Setup-win-x64.exe', 'desktop')['type'], 'Web installer')
+        self.assertEqual(
+            dc.classify('Pirate-Cinema-1.0.2-x86_64.flatpak', 'desktop'),
+            {'platform': 'Linux', 'architecture': 'x64', 'type': 'Package', 'format': 'FLATPAK'},
+        )
 
     def test_service_files_and_cross_platform_excluded(self):
         for name in ['SHA256SUMS', 'Cinema-debug-win-x64.zip', 'Cinema-win-x64.exe.sig', 'Cinema-symbols-linux.tar.gz', 'source-linux.zip', 'README.md', 'Cinema.apk', 'VC_redist.x64.exe', 'ffmpeg-win-x64.zip', 'Cinema-tests-linux-x64.tar.gz']:

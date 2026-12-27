@@ -32,7 +32,7 @@ version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb
 cargo metadata --locked --offline --format-version 1 >/dev/null
 
 builder="${FLATPAK_BUILDER:-flatpak-builder}"
-"$builder" --arch=x86_64 --state-dir="$output/builder-state" --repo="$output/repo" \
+"$builder" --disable-rofiles-fuse --arch=x86_64 --state-dir="$output/builder-state" --repo="$output/repo" \
   "$stage/build" "$stage/$app.json"
 
 bundle="Pirate-Cinema-$version-x86_64.flatpak"

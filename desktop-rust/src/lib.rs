@@ -20,6 +20,8 @@ pub use desktop_engine::stream_url;
 pub mod catalog;
 pub mod covers;
 pub mod history;
+#[cfg(all(target_os = "linux", feature = "desktop"))]
+pub mod linux_profile;
 pub mod metadata;
 #[cfg(not(target_os = "android"))]
 pub mod migration;
