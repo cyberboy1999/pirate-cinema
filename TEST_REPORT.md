@@ -157,3 +157,24 @@ Raw timing, process and filtered protocol records are in `runs/wayland-size-matr
 3. On Windows, use an isolated test account or profile. Install the known Windows 1.0.1 package, create test settings, a library record and playback progress, then install the 1.0.2 NSIS candidate over it. Verify WebView2 startup, library/navigation/search, preserved settings and progress, owned-media playback/seek, audio selection if applicable, and normal close. Record installer version, Windows version, WebView2 version and results.
 
 **NOT READY.** Native Wayland still misses the scrolling threshold. The normal desktop chooser import and Windows/NSIS checks remain open. No package rebuild was required for this documentation checkpoint.
+
+## Wayland embedding and load-path controls
+
+On the same CachyOS session with WebKitGTK 2.54.6, the 50-card embedding probe used one local page, one set of PNGs, a 1440 × 900 logical window and the same scrolling driver. The plain GTK and Wry probes used a GTK vertical box and delivered diagnostics via document title notifications. The Tao probe put that Wry WebView in Tao's default vertical box and ran Tao's waiting event loop. There were no package, dependency, sandbox or desktop configuration changes.
+
+| 50-card variant | Scroll frame p95 by run, ms |
+| --- | --- |
+| GTK WebKit, inline HTML | 18 |
+| GTK WebKit, local scheme navigation | 18 |
+| Wry in GTK, inline HTML | 18 |
+| Wry in GTK, local scheme navigation | 17 / 18 / 18 |
+| Wry in Tao, local scheme navigation | 18 / 18 / 18 |
+| Dioxus, eval reporting over Dioxus IPC | 68 / 70 / 68 |
+| Dioxus, eval reporting over document title | 68 / 68 / 68 |
+| Dioxus, statically parsed custom index and title reporting | 68 |
+
+The original HTML and custom-scheme comparisons establish that Wry, Tao and custom-scheme document navigation can all draw this workload below the 35 ms gate on this machine. Dioxus remained slow after routing the measurement over document title notifications. The static index test also removed the diagnostic eval and the runtime card DOM insertion, while retaining the Dioxus bootstrap. It recorded 50 decoded images and a 1440 × 853 content viewport. The matched Tao/Wry probe served the same static HTML, inline CSS, diagnostic module and 50 images at `dioxus://index.html/` using the same resource paths. It recorded the same 1440 × 853 content viewport and 50 decoded images, with 18 ms frame p95 and 3 ms timer p95. The Dioxus static index recorded 68 ms and 19 ms on the same metrics. The remaining differences include the injected Dioxus bootstrap and its WebView configuration. A targeted upstream follow-up is to compare matched Wry with Dioxus-equivalent WebView settings, then add the interpreter and edit bridge together with their expected IPC handlers, keeping the static document and its measurement fixed. These checks do not assign fault to a specific upstream component.
+
+The probe sources, launcher scripts and per-run results are under `runs/wayland-size-matrix/embed` in the Btrfs workspace. `probe.rs` tests plain GTK, Wry and Tao without the Dioxus runtime. `../dioxus-reporting.rs` and `../dioxus-index.rs` reproduce the slow Dioxus cases without the application. Each result directory contains timing JSONL, process metrics and the console log. The probes use synthetic posters and an isolated profile.
+
+**NOT READY.** No safe application setting met the native Wayland criterion. The existing per-launch XWayland option remains available. The normal portal import and Windows checks remain manual.

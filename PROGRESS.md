@@ -32,3 +32,8 @@
 - Completed the 0/50/600-card comparison on native Wayland. AppImage p95 was 16 ms idle and 69/70 ms with 50/600 cards. The standalone GTK control was faster, and minimal Dioxus/Wry reproduced 68 ms p95 for 50 cards in all three runs.
 - The AppImage trace showed 68.4 ms p95 between top-level frame requests and 4.1 ms p95 before the matching callback. This localizes the observed delay to the request cadence and leaves the exact trigger in the embedded rendering path open.
 - Documented optional per-launch XWayland commands. Package defaults and binaries are unchanged. The manual portal and Windows scenarios are in TEST_REPORT.md. **NOT READY** remains the release decision.
+
+## Wayland embedding checkpoint
+
+- Plain GTK, Wry with either loading path, and Wry in a Tao window stayed at 17–18 ms p95 on the synthetic 50-card catalog. The minimal Dioxus app still reached 68–70 ms after changing the timing transport and 68 ms with a statically parsed index.
+- Native Wayland remains above the 35 ms gate. The probes and raw records are preserved, and application and package sources stay at the verified candidate version. **NOT READY** remains the release decision.

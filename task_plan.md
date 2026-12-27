@@ -33,3 +33,9 @@
 - P2: The small-catalog, standalone GTK and minimal Dioxus/Wry controls and the Wayland protocol trace are complete. Native AppImage scroll p95 is 69–70 ms against the 35 ms gate. A native fix is unverified. A per-launch XWayland option is documented.
 - P4: Automated and packaged Linux checks remain recorded. Follow the normal desktop chooser and Windows steps in TEST_REPORT.md to close the remaining manual gates.
 - P5: Keep the verified local packages and SHA-256 files. **NOT READY**. No publication or remote Git actions.
+
+## Wayland embedding checkpoint
+
+- P2: The local WebView loading, embedding, timing transport and static index controls are complete. Native scroll acceptance remains open pending isolation within the Dioxus WebView setup or bootstrap.
+- P4: The documented portal import and Windows regression still need an owner desktop and Windows environment, respectively.
+- P5: Keep the verified candidate bundles and local documentation checkpoint. **NOT READY**.
