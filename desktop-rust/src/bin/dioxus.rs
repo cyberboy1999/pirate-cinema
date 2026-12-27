@@ -190,25 +190,36 @@ fn main() {
     let _ = INITIAL_PREFERENCES.set(preferences);
     let window_icon =
         dioxus::desktop::icon_from_memory::<dioxus::desktop::tao::window::Icon>(APP_ICON).ok();
-    dioxus::LaunchBuilder::desktop()
-        .with_cfg(
-            dioxus::desktop::Config::new()
-                .with_menu(None)
-                .with_window(
-                    dioxus::desktop::WindowBuilder::new()
-                        .with_title(format!("Pirate Cinema {VERSION}"))
-                        .with_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(1440.0, 900.0))
-                        .with_min_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(
-                            1024.0, 700.0,
-                        ))
-                        .with_window_icon(window_icon),
-                )
-                .with_close_behaviour(if close_to_tray {
-                    dioxus::desktop::WindowCloseBehaviour::WindowHides
-                } else {
-                    dioxus::desktop::WindowCloseBehaviour::WindowCloses
-                }),
+    let config = dioxus::desktop::Config::new()
+        .with_menu(None)
+        .with_window(
+            dioxus::desktop::WindowBuilder::new()
+                .with_title(format!("Pirate Cinema {VERSION}"))
+                .with_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(1440.0, 900.0))
+                .with_min_inner_size(dioxus::desktop::tao::dpi::LogicalSize::new(1024.0, 700.0))
+                .with_window_icon(window_icon),
         )
+        .with_close_behaviour(if close_to_tray {
+            dioxus::desktop::WindowCloseBehaviour::WindowHides
+        } else {
+            dioxus::desktop::WindowCloseBehaviour::WindowCloses
+        });
+    #[cfg(target_os = "linux")]
+    let config = {
+        use dioxus::desktop::tao::{
+            event_loop::EventLoopBuilder, platform::unix::EventLoopWindowTargetExtUnix,
+        };
+
+        let event_loop = EventLoopBuilder::with_user_event().build();
+        // Dioxus 0.7.10's fallback disables WebKitGTK's DMA-BUF renderer.
+        // Keep that fallback for X11, including an explicit XWayland launch.
+        let use_fallback = !event_loop.is_wayland();
+        config
+            .with_event_loop(event_loop)
+            .with_disable_dma_buf_on_wayland(use_fallback)
+    };
+    dioxus::LaunchBuilder::desktop()
+        .with_cfg(config)
         .launch(App);
 }
 
