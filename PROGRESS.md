@@ -16,3 +16,8 @@
 - Found and cleaned ten timed diagnostic Flatpak instances that had survived their launchers. The harness now tracks Flatpak instance IDs, measures subprocesses, and waits for teardown. A targeted regression confirmed cleanup.
 - Rebuilt Flatpak with bundled library and Cargo license texts. The executable is identical to the already tested build, and the final bundle passed the Debian 12 userspace smoke test again. Both final SHA-256 digests match.
 - Wayland p95 remains approximately 71–72 ms on the 600-card case in both AppImage and Flatpak. Flatpak XWayland measured 23 ms after test-instance cleanup. No compositor workaround was enabled.
+
+- Restored the build environment on Btrfs and ran three alternating Wayland app comparisons. Deferred poster rendering produced 75 ms median p95 versus 72 ms in the control. Removed the experimental toggle and stylesheet.
+- Verified 1.0.1 → 1.0.2 AppImage upgrade on the same copied profile. The SQLite data dump matched and the upgraded app rendered its first frame.
+- Verified AppImage playback, seek and normal close on a private Xvfb display with the owned loopback fixture. The app exited successfully and preserved position 6/18 seconds.
+- **NOT READY.** Outstanding gates include Wayland frame pacing, GUI profile import, a Flatpak version upgrade and Windows/NSIS regression.

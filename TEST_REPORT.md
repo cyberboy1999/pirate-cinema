@@ -95,3 +95,17 @@ The clean extracted AppImage's warm restart with copied XDG state reached first 
 The timeout in earlier diagnostic wrappers did not reliably stop the Flatpak sandbox. Ten leftover test instances were identified by both their isolated installation and per-run environment and stopped. The harness now records the Flatpak instance ID, samples its inner process tree, and stops that individual instance on timeout. A separated rerun with the updated package recorded 72 ms p95 on Wayland and 23 ms on XWayland. Native Wayland AppImage measured 71 ms in the same 600-card poster configuration. The delays therefore reproduce across both package formats on Wayland. The compositor/rendering cause is still open.
 
 The final license-complete Flatpak commit `51aa8d5a615ab2cbc5dd10b53374b7814a57105e9a3fbebd3829500087b1a876` was installed and launched again under Debian 12 userspace. A timeout regression verified that the monitor waits until the exact Flatpak instance disappears. The standalone graphics probe produced no usable frame measurements, so it did not establish a CSS-level rendering cause.
+
+## Wayland poster experiment and in-place AppImage upgrade
+
+The standalone WebKitGTK probe produced frame measurements after switching from a local-file navigation to explicit HTML loading. Its p95 was 23 ms for both the control and the solid header, and 19 ms with deferred poster rendering. The follow-up ran the actual native app under Wayland with the same 600-card profile, one binary and an alternating runtime toggle. Control p95 values were 75, 72 and 72 ms. Deferred poster rendering gave 75, 75 and 75 ms. The experimental CSS and its toggle were removed from the source tree. No fix for the Wayland frame pacing has been verified.
+
+The extracted AppImage builds for 1.0.1 and 1.0.2 ran in sequence with the same isolated copy of the available profile and XDG directories. The SQLite data-only dumps matched byte-for-byte, and `PRAGMA integrity_check` returned `ok`. A further monitored launch of 1.0.2 emitted library-read and first-frame events using that profile. This exercises the cross-version AppImage profile path. A cross-version Flatpak upgrade and the GUI-driven AppImage-to-Flatpak import remain unverified.
+
+## AppImage playback and normal window close
+
+The unmodified 1.0.2 AppImage payload ran on CachyOS in a private Xvfb display and private network namespace. A loopback tracker and peer served the owned 18-second MP4. ArtPlayer displayed the video, a click on the seek bar changed its position, and SQLite recorded 6/18 seconds after the window closed. The app exited with status 0 after receiving `WM_DELETE_WINDOW`. This was a packaged playback test on a virtual X11 display. Physical Wayland performance and the AppImage audio-track change were outside this test.
+
+## Current release decision
+
+**NOT READY.** The Linux candidates retain their previously verified hashes. The 600-card Wayland case still exceeds the frame threshold. GUI profile transfer, a cross-version Flatpak upgrade and Windows/NSIS regression are outstanding. Publication remains gated.

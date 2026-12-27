@@ -15,3 +15,9 @@
 - P2: the on-demand poster path meets the controlled XWayland preparation, frame, timer, startup and RSS thresholds. Repeat the large-catalog run in Flatpak Wayland and investigate its frame pacing.
 - P3/P4: both Linux packages build. CachyOS GUI startup, Flatpak older-userspace startup, portal grant behavior and the two-session buffer probe passed. Finish owner-facing migration, true version upgrade, playback coverage and Windows regression.
 - P5: artifacts, checksums, build provenance, Download Center coverage, licenses and bilingual notes are available locally. Integration into public main and release publication remain gated.
+
+## Wayland and AppImage upgrade checkpoint
+
+- P2: Reject the deferred-poster experiment. Matched app measurements show no improvement. The Wayland frame-pacing investigation remains open.
+- P4: The AppImage cross-version profile, owned playback, seek and normal close are verified. GUI profile transfer, Flatpak cross-version upgrade and Windows remain open.
+- Status: **NOT READY**. Keep the existing Linux packages as local candidates pending the remaining gates.
