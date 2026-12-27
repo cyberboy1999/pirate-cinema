@@ -1177,7 +1177,9 @@ mod tests {
         let hash = parsed.info_hash.v1_as_str().unwrap().to_ascii_lowercase();
         let mut seeds = tokio::task::JoinSet::new();
         let mut peers = Vec::new();
-        for id in b'0'..b'6' {
+        let two_sessions = std::env::var_os("PC_FX_TWO_SESSIONS").is_some();
+        let peer_count = if two_sessions { 12 } else { 6 };
+        for id in b'0'..b'0' + peer_count {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
             peers.push(listener.local_addr()?);
             let info_hash = hash.clone();
@@ -1194,10 +1196,28 @@ mod tests {
                 }
             });
         }
-        let playback = start(&metadata, 0..len, len, &hash, 0, CACHE_PER_STREAM, &peers).await?;
-        let second = if std::env::var_os("PC_FX_TWO_SESSIONS").is_some() {
-            let playback =
-                start(&metadata, 0..len, len, &hash, 1, CACHE_PER_STREAM, &peers).await?;
+        let playback = start(
+            &metadata,
+            0..len,
+            len,
+            &hash,
+            0,
+            CACHE_PER_STREAM,
+            &peers[..6],
+        )
+        .await?;
+        // Each fixture listener serves one connection at a time.
+        let second = if two_sessions {
+            let playback = start(
+                &metadata,
+                0..len,
+                len,
+                &hash,
+                1,
+                CACHE_PER_STREAM,
+                &peers[6..],
+            )
+            .await?;
             assert_eq!(super::stats_json()["sessions"], 2);
             Some(playback)
         } else {
