@@ -26,27 +26,27 @@
           "architecture": "x64",
           "downloads": 0,
           "format": "EXE",
-          "name": "Pirate-Cinema-Setup-1.0.0-win-x64.exe",
+          "name": "Pirate-Cinema-Setup-1.0.1-win-x64.exe",
           "platform": "Windows",
-          "size": 52804288,
+          "size": 52810567,
           "type": "Installer",
-          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.0/Pirate-Cinema-Setup-1.0.0-win-x64.exe"
+          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.1/Pirate-Cinema-Setup-1.0.1-win-x64.exe"
         },
         {
           "architecture": "x64",
           "downloads": 0,
           "format": "APPIMAGE",
-          "name": "Pirate-Cinema-1.0.0-x86_64.AppImage",
+          "name": "Pirate-Cinema-1.0.1-x86_64.AppImage",
           "platform": "Linux",
-          "size": 14191096,
+          "size": 14187000,
           "type": "Portable",
-          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.0/Pirate-Cinema-1.0.0-x86_64.AppImage"
+          "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.1/Pirate-Cinema-1.0.1-x86_64.AppImage"
         }
       ],
       "date": "2026-12-27",
-      "name": "Pirate Cinema 1.0.0",
-      "tag": "v1.0.0",
-      "url": "https://github.com/cyberboy1999/pirate-cinema/releases/tag/v1.0.0"
+      "name": "Pirate Cinema 1.0.1",
+      "tag": "v1.0.1",
+      "url": "https://github.com/cyberboy1999/pirate-cinema/releases/tag/v1.0.1"
     }
   }
 }
