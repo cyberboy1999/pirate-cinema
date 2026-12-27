@@ -69,10 +69,10 @@ Candidate SHA-256 digests:
 
 ```text
 afd30ee7fd0618309e6db5a51db8dfd85dbcb9ecdfcab2bb12433328f4a26a10  Pirate-Cinema-1.0.2-x86_64.AppImage
-967cff734c3cfd5a15cd37cb996bb338d4cfdf76bf6814724227287c5c2fc19f  Pirate-Cinema-1.0.2-x86_64.flatpak
+5b47bf14c3e43048dd1c2ac158becf88d8dfccac3e1ed3e5ec54117396f61d6f  Pirate-Cinema-1.0.2-x86_64.flatpak
 ```
 
-The packaged application source is identical between AppImage build commit `faefec6` and Flatpak build commit `05a33f2`. The latter changes the Flatpak linker search path and the AppImage CI runner baseline. The package output contains `BUILD_INFO.txt` with full source and runtime revisions and a checked `SHA256SUMS`.
+The AppImage was built at `faefec6`. The final Flatpak packaging commit is `e0df480`; its application executable is byte-for-byte identical to the already tested Flatpak executable from `05a33f2`. The final bundle includes the full notice files from the packaged C libraries and 1,040 Cargo notice files. The package output contains `BUILD_INFO.txt` with full source and runtime revisions and a checked `SHA256SUMS`.
 
 ## Candidate automated checks
 
@@ -80,3 +80,18 @@ The packaged application source is identical between AppImage build commit `faef
 - `cargo test --locked --offline` passed on 1.0.2 in an isolated network namespace with loopback: 83 library and 13 desktop tests passed, with 8 ignored.
 - The opt-in 1568 MiB owned MP4 test ran two FX sessions, verified 206 ranges against source bytes, re-fetched evicted data, and released all reservations. Peak charged memory was exactly 1441 MiB. The test ran with disk mounts read-only and a private tmpfs.
 - All seven JavaScript controller test files passed. The Python Download Center tests passed with the Flatpak package classification. Desktop metadata, AppStream validation, and release workflow YAML parsing passed.
+
+## Graphics comparison and warm start
+
+| Flatpak 600-card case | Wayland scroll frame p95 | XWayland scroll frame p95 |
+| --- | ---: | ---: |
+| Cached provider posters | 89 ms | 24 ms |
+| Generated covers | 100 ms | 30 ms |
+
+The graphics comparison used the normal Flatpak network permission and the same synthetic catalog with two cover settings. Retesting Wayland with the GPU stack unchanged gave 80 ms p95. Disabling DMA-BUF raised p95 to 809 ms, and the software-rendering run reached 222 ms. These are diagnostic samples on this GPU/runtime combination. Neither override is enabled by the bundle. DRI renderD128 was present inside the installed Flatpak.
+
+The clean extracted AppImage's warm restart with copied XDG state reached first frames in 668 ms versus 685 ms with fresh state. The AppImage also opened the loopback fixture's card; playback acceptance in that package was not recorded. The compact Flatpak case recorded 18/18 seconds and selected audio language `rus`. The expanded migration test passed with a favorite and per-file progress in addition to the library and settings.
+
+The timeout in earlier diagnostic wrappers did not reliably stop the Flatpak sandbox. Ten leftover test instances were identified by both their isolated installation and per-run environment and stopped. The harness now records the Flatpak instance ID, samples its inner process tree, and stops that individual instance on timeout. A separated rerun with the updated package recorded 72 ms p95 on Wayland and 23 ms on XWayland. Native Wayland AppImage measured 71 ms in the same 600-card poster configuration. The delays therefore reproduce across both package formats on Wayland. The compositor/rendering cause is still open.
+
+The final license-complete Flatpak commit `51aa8d5a615ab2cbc5dd10b53374b7814a57105e9a3fbebd3829500087b1a876` was installed and launched again under Debian 12 userspace. A timeout regression verified that the monitor waits until the exact Flatpak instance disappears. The standalone graphics probe produced no usable frame measurements, so it did not establish a CSS-level rendering cause.

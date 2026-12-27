@@ -34,15 +34,32 @@ def copy_profile(source, target):
             shutil.copyfile(entry, destination)
 
 
-def sample_processes(group):
+def process_tree(pid):
+    remaining = [pid] if pid else []
+    visited = set()
+    while remaining:
+        current = remaining.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        try:
+            children = (Path("/proc") / current / "task" / current / "children").read_text()
+            remaining.extend(children.split())
+        except OSError:
+            pass
+    return visited
+
+
+def sample_processes(group, instance_pid=None):
+    sandbox = process_tree(instance_pid)
     for proc in Path("/proc").iterdir():
         if not proc.name.isdecimal():
             continue
         try:
             name, stat = (proc / "stat").read_text().rsplit(")", 1)
             fields = stat.split()
-            # Browsers may create their own process groups but share the session.
-            if int(fields[3]) != group:
+            # Flatpak's inner application may have a separate session from its launcher.
+            if int(fields[3]) != group and proc.name not in sandbox:
                 continue
             io = {}
             try:
@@ -63,6 +80,22 @@ def command_output(*args):
         return ""
 
 
+def flatpak_instance(path):
+    if path.is_file():
+        value = path.read_text().strip()
+        if value.isascii() and value.isdecimal():
+            return value
+    return None
+
+
+def flatpak_pid(instance):
+    if instance is None:
+        return None
+    for line in command_output("flatpak", "ps", "--columns=instance,pid").splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0] == instance:
+            return fields[1]
+    return None
 
 
 def profile_report(path):
@@ -141,6 +174,7 @@ def main():
         (out / folder).mkdir()
         if warm and (warm / folder).is_dir():
             copy_profile(warm / folder, out / folder)
+    instance_file = out / "flatpak-instance"
     env = os.environ | {
         "PIRATE_CINEMA_DATA_DIR": str(profile),
         "XDG_DATA_HOME": str(out / "xdg-data"),
@@ -149,6 +183,7 @@ def main():
         "RUST_BACKTRACE": "1",
         "PIRATE_CINEMA_TEST_EVENTS": str(out / "events.jsonl"),
         "PIRATE_CINEMA_TEST_SCROLL": str(int(args.scroll_library)),
+        "PIRATE_CINEMA_TEST_INSTANCE_FILE": str(instance_file),
     }
     start = time.monotonic()
     epoch = time.time()
@@ -161,13 +196,21 @@ def main():
             writer.writerow(["epoch_s", "elapsed_s", "pid", "process", "cpu_ticks",
                              "rss_bytes", "read_bytes", "write_bytes", "gpu_device_sample"])
             event("launch", label=args.label)
-            app = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                   start_new_session=True)
+            if Path(command[0]).name == "flatpak" and command[1:2] == ["run"]:
+                with instance_file.open("w") as descriptor:
+                    fd = descriptor.fileno()
+                    launch = [*command[:2], f"--instance-id-fd={fd}", *command[2:]]
+                    app = subprocess.Popen(launch, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                           start_new_session=True, pass_fds=(fd,))
+            else:
+                app = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                       start_new_session=True)
             reason = "exited"
+            flatpak_still_running = False
             try:
                 while app.poll() is None and time.monotonic() - start < args.seconds:
                     elapsed = time.monotonic() - start
-                    for row in sample_processes(app.pid):
+                    for row in sample_processes(app.pid, flatpak_pid(flatpak_instance(instance_file))):
                         writer.writerow([epoch + elapsed, elapsed, *row, ""])
                     gpu = command_output("nvidia-smi", "--query-gpu=index,utilization.gpu,memory.used",
                                          "--format=csv,noheader,nounits")
@@ -180,6 +223,13 @@ def main():
             except KeyboardInterrupt:
                 reason = "interrupted"
             finally:
+                instance = flatpak_instance(instance_file)
+                cleanup = None
+                if flatpak_pid(instance) is not None:
+                    cleanup = subprocess.run(
+                        ["flatpak", "kill", instance], stdout=log, stderr=subprocess.STDOUT,
+                        check=False, timeout=5,
+                    )
                 # The session belongs to this run. Clean up children left after app exit.
                 try:
                     os.killpg(app.pid, signal.SIGTERM)
@@ -190,6 +240,15 @@ def main():
                 except subprocess.TimeoutExpired:
                     os.killpg(app.pid, signal.SIGKILL)
                     app.wait()
+                if instance is not None:
+                    deadline = time.monotonic() + 5
+                    flatpak_still_running = flatpak_pid(instance) is not None
+                    while flatpak_still_running and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                        flatpak_still_running = flatpak_pid(instance) is not None
+                    if cleanup is not None or flatpak_still_running:
+                        event("flatpak_cleanup", instance=instance, stopped=not flatpak_still_running,
+                              returncode=cleanup.returncode if cleanup is not None else None)
                 event("exit", reason=reason, returncode=app.returncode)
     (out / "report.md").write_text(
         f"# Pirate Cinema Linux run\n\n"
@@ -208,6 +267,8 @@ def main():
         + timing_report(out / "events.jsonl", epoch) + "\n\n"
         + "\n".join(profile_report(profile / "history.sqlite")) + "\n"
     )
+    if flatpak_still_running:
+        return 1
     return app.returncode if reason == "exited" else 0
 
 

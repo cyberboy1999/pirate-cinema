@@ -12,3 +12,7 @@
 - Built both Linux 1.0.2 bundles and verified SHA-256. Verified real GUI launches on CachyOS and Flatpak on Debian 12 userspace with glibc 2.36. Cloud CI and Windows checks were not run.
 - Repeated the 600-card test three times per variant in the unlocked CachyOS session. Poster preparation fell from 601.5 ms to 50.5 ms. The baseline did not report scrolling; the fixed build reached 22 ms p95 on XWayland. Native Wayland Flatpak p95 still needs investigation.
 - Passed locked offline candidate tests and strict Clippy. The opt-in two-session test reached exactly 1441 MiB of charged buffer and returned to zero reservations. Local package playback recorded both progress and the selected Russian audio track.
+
+- Found and cleaned ten timed diagnostic Flatpak instances that had survived their launchers. The harness now tracks Flatpak instance IDs, measures subprocesses, and waits for teardown. A targeted regression confirmed cleanup.
+- Rebuilt Flatpak with bundled library and Cargo license texts. The executable is identical to the already tested build, and the final bundle passed the Debian 12 userspace smoke test again. Both final SHA-256 digests match.
+- Wayland p95 remains approximately 71–72 ms on the 600-card case in both AppImage and Flatpak. Flatpak XWayland measured 23 ms after test-instance cleanup. No compositor workaround was enabled.
