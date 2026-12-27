@@ -21,3 +21,8 @@
 - Verified 1.0.1 → 1.0.2 AppImage upgrade on the same copied profile. The SQLite data dump matched and the upgraded app rendered its first frame.
 - Verified AppImage playback, seek and normal close on a private Xvfb display with the owned loopback fixture. The app exited successfully and preserved position 6/18 seconds.
 - **NOT READY.** Outstanding gates include Wayland frame pacing, GUI profile import, a Flatpak version upgrade and Windows/NSIS regression.
+
+- Passed a Flatpak 1.0.1 → 1.0.2 upgrade using a QA-only build from historical application source. Both rendered under Debian 12 userspace with the same copied XDG profile and matching SQLite data dumps. Restored the final bundle in the isolated installation.
+- Confirmed packaged Flatpak playback, paused seek from 7 to 14 seconds, normal close and persisted playback position under Debian 12 userspace.
+- Test-driver scroll computation and a process-only GTK scale override did not reduce Wayland p95. The Wayland frame-pacing cause remains open.
+- Prepared an isolated GUI migration fixture. The private Documents Portal failed its FUSE mount, so full chooser and restart confirmation require the normal desktop portal. **NOT READY** remains in effect.

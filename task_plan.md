@@ -21,3 +21,9 @@
 - P2: Reject the deferred-poster experiment. Matched app measurements show no improvement. The Wayland frame-pacing investigation remains open.
 - P4: The AppImage cross-version profile, owned playback, seek and normal close are verified. GUI profile transfer, Flatpak cross-version upgrade and Windows remain open.
 - Status: **NOT READY**. Keep the existing Linux packages as local candidates pending the remaining gates.
+
+## Flatpak upgrade checkpoint
+
+- P2: The scroll driver and GTK scale probes did not reduce Wayland p95. No experimental UI or renderer changes are in the candidate.
+- P4: The local historical-source Flatpak upgrade and the final Flatpak playback/seek/close case passed on Debian 12 userspace. A normal-session GUI profile transfer and Windows regression remain open.
+- P5: Rechecked workflow metadata and candidate SHA-256. **NOT READY** remains the release decision.

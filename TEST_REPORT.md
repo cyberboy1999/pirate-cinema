@@ -100,7 +100,7 @@ The final license-complete Flatpak commit `51aa8d5a615ab2cbc5dd10b53374b7814a571
 
 The standalone WebKitGTK probe produced frame measurements after switching from a local-file navigation to explicit HTML loading. Its p95 was 23 ms for both the control and the solid header, and 19 ms with deferred poster rendering. The follow-up ran the actual native app under Wayland with the same 600-card profile, one binary and an alternating runtime toggle. Control p95 values were 75, 72 and 72 ms. Deferred poster rendering gave 75, 75 and 75 ms. The experimental CSS and its toggle were removed from the source tree. No fix for the Wayland frame pacing has been verified.
 
-The extracted AppImage builds for 1.0.1 and 1.0.2 ran in sequence with the same isolated copy of the available profile and XDG directories. The SQLite data-only dumps matched byte-for-byte, and `PRAGMA integrity_check` returned `ok`. A further monitored launch of 1.0.2 emitted library-read and first-frame events using that profile. This exercises the cross-version AppImage profile path. A cross-version Flatpak upgrade and the GUI-driven AppImage-to-Flatpak import remain unverified.
+The extracted AppImage builds for 1.0.1 and 1.0.2 ran in sequence with the same isolated copy of the available profile and XDG directories. The SQLite data-only dumps matched byte-for-byte, and `PRAGMA integrity_check` returned `ok`. A further monitored launch of 1.0.2 emitted library-read and first-frame events using that profile. This exercises the cross-version AppImage profile path. The Flatpak cross-version follow-up is recorded below. The GUI-driven AppImage-to-Flatpak import remains pending.
 
 ## AppImage playback and normal window close
 
@@ -108,4 +108,22 @@ The unmodified 1.0.2 AppImage payload ran on CachyOS in a private Xvfb display a
 
 ## Current release decision
 
-**NOT READY.** The Linux candidates retain their previously verified hashes. The 600-card Wayland case still exceeds the frame threshold. GUI profile transfer, a cross-version Flatpak upgrade and Windows/NSIS regression are outstanding. Publication remains gated.
+**NOT READY.** The Linux candidates retain their previously verified hashes. The 600-card Wayland case still exceeds the frame threshold. GUI profile transfer and Windows/NSIS regression are outstanding. Publication remains gated.
+
+## Flatpak cross-version and playback follow-up
+
+A local QA-only Flatpak was assembled from the 1.0.1 application source at `21635d0` using the current package recipe and the same app ID as the candidate. It was never a published 1.0.1 Flatpak. Both the QA package and the final 1.0.2 Flatpak opened in Debian 12 userspace with glibc 2.36 under a private Xvfb display. The launch used the same copied XDG profile across the reinstall. The SQLite data-only dumps matched and integrity check returned `ok`. The updated app emitted its first-frame event. The final candidate is active in the isolated QA installation again. See `flatpak-upgrade-fixture/verify/upgrade.log` in the workspace.
+
+The final 1.0.2 Flatpak also played the 18-second owned loopback fixture in the same Debian 12 setup. The player was paused at 00:07, then the progress control moved the frame timestamp to 00:14.240. Normal window close returned status 0 and SQLite stored 14/18 seconds. The snapshots are in `runs/flatpak-debian12-seek-confirmed`. These checks use a virtual X11 display. The real CachyOS audio-selection evidence remains the separate compact Flatpak case.
+
+## Additional Wayland isolation
+
+Three paired native app runs compared repeated scroll-extent reads with caching the extent once during the benchmark. Control frame p95 was 70, 70 and 71 ms. The cached-extent result was 70, 71 and 71 ms. The timed JavaScript scroll callback had p95 1 ms in every run. The temporary diagnostics were removed. The measurements rule out the measured callback work as an explanation for the full frame interval.
+
+Three paired Wayland runs of the packaged AppImage compared the system default with requesting `GDK_SCALE=1` for the process only. The system p95 was 71, 71 and 71 ms, and the override was 71, 70 and 71 ms. Both physical displays report scale 1.5 in the compositor. The process override did not improve the measurement. It does not by itself establish the effective GTK buffer scale or the renderer bottleneck.
+
+## Portal and release checks
+
+The private D-Bus session's real Documents Portal could not mount its own FUSE filesystem. The kernel reported `Operation not permitted`. No desktop settings were changed. The host portal grant checks and the staged import unit test still pass as separate evidence. The owner-facing chooser and restart need confirmation in a normal desktop session. A synthetic AppImage-format backup with the verified 6/18-second playback row and an isolated launch/verify helper are ready under `runs/gui-profile-transfer`. Only the separate target tree is granted to the Flatpak before opening the chooser.
+
+Static CI validation covered the release job dependency graph, tag-only publication condition, Flatpak bundle upload glob and manifest identity. Desktop and AppStream validators passed. Both local candidate hashes match. The CI publication workflow was not dispatched.
