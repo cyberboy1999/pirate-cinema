@@ -98,8 +98,18 @@ fn search_index(reader: impl Read, words: &[String]) -> Result<Vec<SearchResult>
                 if !self.0.iter().all(|word| searchable.contains(word)) {
                     continue;
                 }
-                let Some(hash) =
-                    magnet_info_hash(&item.magnet).or_else(|| normalize_info_hash(&item.hash))
+                let magnet = item
+                    .magnet
+                    .trim()
+                    .trim_matches(['\'', '"'])
+                    .replace("&amp;", "&");
+                let magnet_hash = magnet
+                    .starts_with("magnet:?")
+                    .then(|| magnet_info_hash(&magnet))
+                    .flatten();
+                let Some(hash) = magnet_hash
+                    .clone()
+                    .or_else(|| normalize_info_hash(&item.hash))
                 else {
                     continue;
                 };
@@ -108,7 +118,11 @@ fn search_index(reader: impl Read, words: &[String]) -> Result<Vec<SearchResult>
                 }
                 found.push(SearchResult {
                     title,
-                    magnet: format!("magnet:?xt=urn:btih:{hash}"),
+                    magnet: if magnet_hash.is_some() {
+                        magnet
+                    } else {
+                        format!("magnet:?xt=urn:btih:{hash}")
+                    },
                     hash,
                     size: item.size,
                     seeders: item.seed.max(0),
@@ -152,7 +166,7 @@ mod tests {
     fn search_is_local_matches_words_and_rejects_bad_magnets() {
         use std::io::Write;
         let raw = serde_json::json!([
-            {"Title":"Тачки / Cars (2006)","Hash":"a".repeat(40),"Seed":12},
+            {"Title":"Тачки / Cars (2006)","Magnet":format!("magnet:?xt=urn:btih:{}&amp;tr=http%3A%2F%2F127.0.0.1%3A8080%2Fannounce", "a".repeat(40)),"Seed":12},
             {"Title":"Тачки 2 (2011)","Hash":"b".repeat(40),"Seed":5},
             {"Title":"Натачки","Hash":"c".repeat(40),"Seed":500},
             {"Title":"Тачки","Hash":"invalid"}
@@ -163,6 +177,17 @@ mod tests {
         let result = search_index(compressed.as_slice(), &tokens("ТАЧКИ")).unwrap();
         assert_eq!(result.len(), 2);
         assert_eq!(result[0].seeders, 12);
+        assert_eq!(
+            result[0].magnet,
+            format!(
+                "magnet:?xt=urn:btih:{}&tr=http%3A%2F%2F127.0.0.1%3A8080%2Fannounce",
+                "a".repeat(40)
+            )
+        );
+        assert_eq!(
+            result[1].magnet,
+            format!("magnet:?xt=urn:btih:{}", "b".repeat(40))
+        );
         assert!(search_index(b"invalid".as_slice(), &tokens("Тачки")).is_err());
     }
 }
