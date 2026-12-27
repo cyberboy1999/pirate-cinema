@@ -4,14 +4,13 @@ Pirate Cinema includes and invokes third-party software. The notices below ident
 the principal code and binaries used by the current Windows and Linux packages; each
 component remains governed by its own license.
 
-## librqbit
+## FX-Torrent
 
-- Version: 9.0.1, linked into the Rust application.
+- Version: 0.10.3, linked into the Rust desktop application.
 - License: Apache-2.0.
-- Project/source: https://github.com/ikatson/rqbit
-- Cargo package: https://crates.io/crates/librqbit/9.0.1
-- The loopback listener also links `librqbit-dualstack-sockets` 0.7.0 (Apache-2.0, same project).
-- The application does not distribute or start a separate torrent-server executable.
+- Project/source: https://github.com/yoep/fx-torrent
+- Cargo package: https://crates.io/crates/fx-torrent/0.10.3
+- The package uses the locally patched source in `desktop-rust/patches/fx-torrent`.
 
 ## FFmpeg
 

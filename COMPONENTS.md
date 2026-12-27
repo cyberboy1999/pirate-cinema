@@ -5,7 +5,7 @@
 ```text
 Dioxus Desktop UI
   -> Rust core
-  -> embedded librqbit
+  -> embedded FX-Torrent
   -> loopback HTTP Range stream
   -> local FFmpeg/HLS bridge
   -> ArtPlayer + hls.js
@@ -15,7 +15,7 @@ Dioxus Desktop UI
 ## Каталоги
 
 - `desktop-rust/src/bin/dioxus.rs` — UI, навигация и связь с WebView/ArtPlayer.
-- `desktop-rust/src/desktop_engine.rs` — встроенный `librqbit`, торрент-сессии и локальный поток.
+- `desktop-rust/src/desktop_engine.rs` — встроенный FX-Torrent, торрент-сессии и локальный поток.
 - `desktop-rust/src/web_stream.rs` — FFmpeg, HLS, выбор качества/аудио/субтитров.
 - `desktop-rust/src/history.rs` — SQLite-медиатека и история по каждому файлу.
 - `desktop-rust/src/catalog.rs`, `desktop-rust/src/metadata/` — постеры, описания и confidence-проверки.
@@ -26,7 +26,7 @@ Dioxus Desktop UI
 - `desktop-rust/examples/` — диагностические Rust-примеры.
 - `desktop-rust/vendor/` — полный набор Cargo crate sources из `Cargo.lock`.
 - `runtime/windows/` — FFmpeg и VC++ Redistributable для Windows-пакета.
-- `tools/nasm-3.02/` — переносимый NASM для сборки `aws-lc-sys`/`librqbit` на Windows.
+- `tools/nasm-3.02/` — переносимый NASM для сборки `aws-lc-sys` на Windows.
 - `tools/nsis-3.13/` — переносимый NSIS для сборки Windows-инсталлятора.
 - `artifacts/` — проверенные установщики Windows и Linux AppImage.
 - `build/icon.ico`, `public/favicon.png` — ресурсы установщика и локального веб-пульта.
@@ -56,7 +56,7 @@ Dioxus Desktop UI
 ## Встроенные зависимости
 
 - Rust crate sources, зафиксированные `Cargo.lock`;
-- `librqbit 9.0.1`;
+- `FX-Torrent 0.10.3`;
 - Dioxus Desktop 0.7;
 - ArtPlayer 5.4.0 и hls.js 1.7.3;
 - SQLite через bundled `rusqlite`;

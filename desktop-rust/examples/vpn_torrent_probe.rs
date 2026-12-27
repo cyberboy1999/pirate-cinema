@@ -15,18 +15,11 @@ fn main() -> Result<(), String> {
     });
     while !worker.is_finished() {
         std::thread::sleep(std::time::Duration::from_secs(5));
-        let stats = engine::torrent_diagnostics(&hash)?;
-        println!(
-            "live state={} bytes={} peers={} dht={}",
-            stats["state"],
-            stats["progress_bytes"],
-            stats["live"]["snapshot"]["peer_stats"],
-            stats["dht"]
-        );
+        println!("FX stream: {}", engine::ram_stats());
     }
     let result = worker.join().map_err(|_| "Diagnostic panicked")?;
     println!("result: {result:?}");
-    println!("stats after check: {}", engine::torrent_diagnostics(&hash)?);
+    println!("stats after check: {}", engine::ram_stats());
     engine::shutdown();
     result.map(|_| ())
 }

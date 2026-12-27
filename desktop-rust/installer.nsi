@@ -62,6 +62,7 @@ Section "Pirate Cinema" SEC_APP
   File "${APP_SOURCE}\README.md"
   File "${APP_SOURCE}\LICENSE"
   File "${APP_SOURCE}\THIRD_PARTY_NOTICES.md"
+  File "${APP_SOURCE}\FX-Torrent-LICENSE"
   File /oname=pirate-cinema.ico "${APP_ICON}"
   ; The release workflow always stages the official VC++ runtime.
   ; NSIS has no !ifexist directive, so include it unconditionally.
@@ -95,6 +96,7 @@ Section "Uninstall"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
+  Delete "$INSTDIR\FX-Torrent-LICENSE"
   Delete "$INSTDIR\pirate-cinema.ico"
   Delete "$INSTDIR\vc_redist.x64.exe"
   Delete "$INSTDIR\ffmpeg\ffmpeg.exe"

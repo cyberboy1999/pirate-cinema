@@ -1,19 +1,25 @@
 [package]
 name = "pirate-cinema-core"
-version = "0.9.2"
+version = "1.0.1"
 edition = "2021"
 publish = false
+autoexamples = false
 
 [features]
 default = ["desktop", "rutube-prototype"]
-desktop = ["torrent-engine", "dep:axum", "dep:dioxus", "dioxus/desktop", "dep:rfd", "dep:tray-icon"]
+desktop = ["torrent-engine", "dep:axum", "dep:dioxus", "dioxus/desktop", "dep:rfd", "dep:tempfile", "dep:tray-icon"]
 rutube-prototype = []
-torrent-engine = ["dep:librqbit", "dep:librqbit-dualstack-sockets", "dep:flate2", "dep:quick-xml", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "tokio/net", "serde/rc"]
+fx-stream = ["dep:fx-torrent", "dep:anyhow", "dep:async-trait", "dep:futures", "dep:sha1", "dep:sha2"]
+torrent-engine = ["fx-stream", "dep:flate2", "dep:quick-xml", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "tokio/net", "serde/rc"]
 
 [dependencies]
 axum = { version = "0.8.9", optional = true }
-librqbit = { version = "=9.0.1", optional = true, default-features = false, features = ["rust-tls", "http-api", "tracing-subscriber-utils"] }
-librqbit-dualstack-sockets = { version = "=0.7.0", optional = true }
+fx-torrent = { version = "=0.10.3", optional = true, default-features = false, features = ["dht", "extension-metadata", "extension-pex", "extension-donthave"] }
+anyhow = { version = "1", optional = true }
+async-trait = { version = "0.1", optional = true }
+futures = { version = "0.3", optional = true }
+sha1 = { version = "0.11", optional = true }
+sha2 = { version = "0.11", optional = true }
 flate2 = { version = "1", optional = true }
 quick-xml = { version = "0.37.5", optional = true }
 base64 = "0.23"
@@ -26,6 +32,7 @@ rusqlite = { version = "0.40.2", features = ["backup", "bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt"] }
+tempfile = { version = "3", optional = true }
 tray-icon = { version = "0.25.1", optional = true }
 ureq = { version = "3.0.12", default-features = false, features = ["json", "rustls"] }
 
@@ -41,20 +48,19 @@ path = "src/bin/dioxus.rs"
 required-features = ["desktop"]
 
 [[example]]
+name="adblock_sources_smoke"
+required-features=["desktop"]
+
+[dev-dependencies]
+anyhow = "1"
+tempfile = "3"
+
+[[example]]
 name = "preflight_smoke"
 required-features = ["desktop"]
 
 [[example]]
-name="adblock_sources_smoke"
-required-features=["desktop"]
-
-[[example]]
-name="vpn_torrent_probe"
-required-features=["desktop"]
-
+name = "vpn_torrent_probe"
+required-features = ["desktop"]
 [patch.crates-io]
-librqbit-dht = { path = "patches/librqbit-dht" }
-
-[[example]]
-name = "dht_probe"
-required-features = ["torrent-engine"]
+fx-torrent = { path = "patches/fx-torrent" }

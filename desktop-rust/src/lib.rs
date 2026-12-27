@@ -5,6 +5,12 @@ pub const LEGACY_TORRSERVER_URL: &str = "http://127.0.0.1:8091";
 pub mod desktop_engine;
 #[cfg(feature = "torrent-engine")]
 pub mod embedded;
+#[cfg(feature = "fx-stream")]
+mod fx_catalog;
+#[cfg(feature = "fx-stream")]
+mod fx_stream;
+#[cfg(feature = "fx-stream")]
+pub mod ram_budget;
 #[cfg(feature = "desktop")]
 pub mod remote_control;
 #[cfg(feature = "desktop")]

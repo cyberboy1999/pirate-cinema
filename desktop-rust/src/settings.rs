@@ -44,6 +44,14 @@ impl CoverMode {
     }
 }
 
+pub const DEFAULT_BUFFER_LIMIT_MIB: u32 = 1536;
+pub const MAX_BUFFER_LIMIT_MIB: u32 = 1536;
+pub const MIN_BUFFER_LIMIT_MIB: u32 = 16;
+
+pub fn clamp_buffer_limit_mib(value: u32) -> u32 {
+    value.clamp(MIN_BUFFER_LIMIT_MIB, MAX_BUFFER_LIMIT_MIB)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
     pub language: Language,
@@ -52,6 +60,7 @@ pub struct Preferences {
     pub torznab_api_key: String,
     pub close_to_tray: bool,
     pub cover_mode: CoverMode,
+    pub buffer_limit_mib: u32,
 }
 
 pub fn load_preferences(path: &Path) -> Result<Preferences, String> {
@@ -84,6 +93,11 @@ pub fn load_preferences(path: &Path) -> Result<Preferences, String> {
             .and_then(|value| value.as_str())
             .map(CoverMode::from_setting)
             .unwrap_or_default(),
+        buffer_limit_mib: value
+            .get("buffer_limit_mib")
+            .and_then(|value| value.as_u64())
+            .map(|value| clamp_buffer_limit_mib(value.min(u32::MAX as u64) as u32))
+            .unwrap_or(DEFAULT_BUFFER_LIMIT_MIB),
     })
 }
 
@@ -110,6 +124,8 @@ pub fn save_preferences(path: &Path, preferences: &Preferences) -> Result<(), St
     value["torznab_api_key"] = serde_json::json!(preferences.torznab_api_key.trim());
     value["close_to_tray"] = serde_json::json!(preferences.close_to_tray);
     value["cover_mode"] = serde_json::json!(preferences.cover_mode.as_str());
+    value["buffer_limit_mib"] =
+        serde_json::json!(clamp_buffer_limit_mib(preferences.buffer_limit_mib));
     write_settings(path, &value)
 }
 
@@ -217,6 +233,7 @@ mod tests {
             torznab_api_key: "secret".into(),
             close_to_tray: false,
             cover_mode: CoverMode::Generated,
+            buffer_limit_mib: 256,
         };
         save_preferences(&path, &preferences).unwrap();
         let loaded = load_preferences(&path).unwrap();

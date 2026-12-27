@@ -15,6 +15,10 @@ trap 'rm -rf "$appdir"' EXIT
 
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps" "$output"
 install -m755 "$binary" "$appdir/usr/bin/pirate-cinema"
+docs="$appdir/usr/share/doc/pirate-cinema"
+mkdir -p "$docs"
+install -m644 "$root/../LICENSE" "$root/../THIRD_PARTY_NOTICES.md" "$docs/"
+install -m644 "$root/patches/fx-torrent/LICENSE" "$docs/FX-Torrent-LICENSE"
 sed 's|Exec=/opt/pirate-cinema/pirate-cinema %U|Exec=pirate-cinema %U|' "$root/packaging/pirate-cinema.desktop" \
   | tr -d '\r' > "$appdir/usr/share/applications/pirate-cinema.desktop"
 install -m644 "$root/../public/favicon.png" "$appdir/usr/share/icons/hicolor/256x256/apps/pirate-cinema.png"

@@ -73,6 +73,7 @@ jobs:
           Copy-Item desktop-rust/target/release/pirate-cinema.exe stage/
           Copy-Item vc_redist.x64.exe stage/
           Copy-Item README.md,LICENSE,THIRD_PARTY_NOTICES.md stage/
+          Copy-Item desktop-rust/patches/fx-torrent/LICENSE stage/FX-Torrent-LICENSE
           $makensis="$pwd\nsis-3.13\makensis.exe"
           & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" desktop-rust/installer.nsi
       - uses: actions/upload-artifact@v4
