@@ -37,7 +37,8 @@
         {
           "type": "archive",
           "url": "https://codeload.github.com/jordansissel/xdotool/tar.gz/eb489de1b4fb3fd0cd935d68ae16ecd4c653ac7d",
-          "sha256": "0b611b3bc25965373882759f81188c6991b3da537443456f7f85cc615e883941"
+          "sha256": "0b611b3bc25965373882759f81188c6991b3da537443456f7f85cc615e883941",
+          "archive-type": "tar-gzip"
         }
       ]
     },
@@ -63,8 +64,15 @@
       ],
       "sources": [
         {
-          "type": "dir",
-          "path": "source"
+          "type": "archive",
+          "path": "source.tar",
+          "strip-components": 0
+        },
+        {
+          "type": "archive",
+          "path": "cargo-vendor.tar",
+          "strip-components": 0,
+          "dest": "desktop-rust"
         }
       ]
     }
