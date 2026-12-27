@@ -1368,6 +1368,8 @@ pub fn Detail(
     metadata_status: String,
     on_back: EventHandler<MouseEvent>,
     on_play: EventHandler<(VideoFile, bool, bool)>,
+    on_save: EventHandler<(String, VideoFile)>,
+    saving: bool,
     shared_busy: Signal<bool>,
     on_media_type: EventHandler<String>,
     on_title: EventHandler<String>,
@@ -1611,6 +1613,7 @@ pub fn Detail(
                                     let label = file_label(&item.file);
                                     let file = item.file.clone();
                                     let file_hash = torrent.hash.clone();
+                                    let save_file = file.clone();
                                     rsx! {
                                         article { class: "file-row", key: "{item.file.id}",
                                             div { class: "file-index", "{item.file.id + 1}" }
@@ -1626,9 +1629,15 @@ pub fn Detail(
                                                     small { {language.pick("Просмотрено", "Viewed")} }
                                                 }
                                             }
-                                            button { class: if item.viewed { "button secondary" } else { "button primary" }, disabled: busy, onclick: move |_| { let _ = &file_hash; on_play.call((file.clone(), true, auto_next())) },
+                                            div { class: "file-row-actions",
+                                            button { class: "button secondary", disabled: saving, onclick: move |_| on_save.call((file_hash.clone(), save_file.clone())),
+                                                Icon { name: "download", size: 14 }
+                                                {language.pick("Сохранить файл", "Save file")}
+                                            }
+                                            button { class: if item.viewed { "button secondary" } else { "button primary" }, disabled: busy, onclick: move |_| on_play.call((file.clone(), true, auto_next())),
                                                 Icon { name: "play", size: 14 }
                                                 if item.position > 0 { {language.pick("Продолжить", "Resume")} } else { {language.pick("Смотреть", "Play")} }
+                                            }
                                             }
                                         }
                                     }

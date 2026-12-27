@@ -122,7 +122,7 @@ chmod +x Pirate-Cinema-*-x86_64.AppImage
 
 Основной профиль Rust хранится в `%LOCALAPPDATA%\Pirate Cinema` на Windows и в `$XDG_DATA_HOME/Pirate Cinema` на Linux. При первом запуске выполняется одноразовый импорт из прежней Electron-версии и предыдущего Rust-прототипа. Импорт добавляет только отсутствующие записи и не изменяет исходные базы.
 
-Торрент-движок FX-Torrent работает внутри приложения и открывает только временный read-only HTTP-порт на `127.0.0.1`. При просмотре торрент-части и HLS хранятся в RAM с общим бюджетом 1536 МиБ. При закрытии плеера освобождаются буферы и останавливается FFmpeg.
+Торрент-движок FX-Torrent работает внутри приложения и открывает только временный read-only HTTP-порт на `127.0.0.1`. При просмотре торрент-части и HLS хранятся в RAM с общим бюджетом 1536 МиБ. При закрытии плеера освобождаются буферы и останавливается FFmpeg. Чтобы сохранить исходное видео, выберите «Сохранить файл» в списке файлов раздачи.
 
 ## Сборка из исходного кода
 
@@ -238,7 +238,7 @@ chmod +x Pirate-Cinema-*-x86_64.AppImage
 
 The Rust profile lives in `%LOCALAPPDATA%\Pirate Cinema` on Windows and `$XDG_DATA_HOME/Pirate Cinema` on Linux. On first launch it performs a one-time, non-destructive import from the former Electron edition and Rust prototype. Existing source databases are never modified.
 
-The embedded FX-Torrent engine exposes only an ephemeral read-only HTTP port on `127.0.0.1`. Torrent pieces and HLS share a 1536 MiB RAM budget during playback. Closing the player releases its buffers and stops FFmpeg.
+The embedded FX-Torrent engine exposes only an ephemeral read-only HTTP port on `127.0.0.1`. Torrent pieces and HLS share a 1536 MiB RAM budget during playback. Closing the player releases its buffers and stops FFmpeg. Choose **Save file** in a torrent's file list to save the original video.
 
 ### Development
 

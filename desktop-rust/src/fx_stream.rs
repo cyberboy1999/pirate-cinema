@@ -1584,6 +1584,19 @@ mod tests {
         assert_eq!(stats["limit_bytes"], TOTAL_BUFFER_LIMIT_BYTES as u64);
         assert!(stats["torrent_pages_bytes"].as_u64().unwrap_or(0) <= 2 * piece as u64);
         assert!(stats["used_bytes"].as_u64().unwrap_or(0) <= TOTAL_BUFFER_LIMIT_BYTES as u64);
+        #[cfg(feature = "desktop")]
+        {
+            let destination = directory.path().join("exported.mp4");
+            let expected = expected.clone();
+            let url = playback.url.clone();
+            tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+                crate::desktop_engine::save_video_stream(&url, expected.len() as u64, &destination)
+                    .map_err(anyhow::Error::msg)?;
+                assert_eq!(std::fs::read(destination)?, expected);
+                Ok(())
+            })
+            .await??;
+        }
         let url = playback.url.clone();
         tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
             for (first, last) in [

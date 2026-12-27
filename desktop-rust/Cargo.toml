@@ -7,7 +7,7 @@ autoexamples = false
 
 [features]
 default = ["desktop", "rutube-prototype"]
-desktop = ["torrent-engine", "dep:axum", "dep:dioxus", "dioxus/desktop", "dep:rfd", "dep:tray-icon"]
+desktop = ["torrent-engine", "dep:axum", "dep:dioxus", "dioxus/desktop", "dep:rfd", "dep:tempfile", "dep:tray-icon"]
 rutube-prototype = []
 fx-stream = ["dep:fx-torrent", "dep:anyhow", "dep:async-trait", "dep:futures", "dep:sha1", "dep:sha2"]
 torrent-engine = ["fx-stream", "dep:flate2", "dep:quick-xml", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "tokio/net", "serde/rc"]
@@ -32,6 +32,7 @@ rusqlite = { version = "0.40.2", features = ["backup", "bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt"] }
+tempfile = { version = "3", optional = true }
 tray-icon = { version = "0.25.1", optional = true }
 ureq = { version = "3.0.12", default-features = false, features = ["json", "rustls"] }
 

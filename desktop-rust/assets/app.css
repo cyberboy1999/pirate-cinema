@@ -1679,6 +1679,13 @@ svg {
   background: rgba(255, 255, 255, 0.025);
 }
 
+.file-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .file-row:hover {
   background: rgba(255, 255, 255, 0.045);
 }
@@ -3080,7 +3087,7 @@ svg {
     grid-template-columns: 34px minmax(0, 1fr);
   }
 
-  .file-row .button {
+  .file-row-actions {
     grid-column: 1 / -1;
     justify-self: end;
   }

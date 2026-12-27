@@ -141,6 +141,81 @@ pub(crate) fn open_playback(hash: &str, file: &VideoFile) -> Result<PlaybackSour
         _playback: playback,
     })
 }
+/// Writes the original selected file to an explicit destination. The FX
+/// playback lease keeps the loopback stream alive until the copy completes.
+#[cfg(feature = "desktop")]
+pub fn save_video_file(hash: &str, file: &VideoFile, destination: &Path) -> Result<(), String> {
+    if destination.exists() {
+        return Err("Destination file already exists".into());
+    }
+    let source = open_playback(hash, file)?;
+    save_video_stream(&source.url, file.length, destination)
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn save_video_stream(url: &str, length: u64, destination: &Path) -> Result<(), String> {
+    const COPY_BUDGET: usize = 64 * 1024;
+    struct CopyCharge;
+    impl Drop for CopyCharge {
+        fn drop(&mut self) {
+            crate::ram_budget::release(COPY_BUDGET);
+        }
+    }
+
+    if !crate::ram_budget::try_reserve(COPY_BUDGET) {
+        return Err("Shared media buffer is full".into());
+    }
+    let _charge = CopyCharge;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .max_redirects(0)
+        .input_buffer_size(16 * 1024)
+        .output_buffer_size(16 * 1024)
+        .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
+        .build()
+        .into();
+    let mut response = agent.get(url).call().map_err(|error| error.to_string())?;
+    if response.status().as_u16() != 200 {
+        return Err(format!("Unexpected source status {}", response.status()));
+    }
+    publish_video_copy(response.body_mut().as_reader(), length, destination)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(feature = "desktop")]
+fn publish_video_copy(
+    mut source: impl std::io::Read,
+    length: u64,
+    destination: &Path,
+) -> std::io::Result<()> {
+    use std::io::Read;
+    let dir = destination
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Missing destination directory",
+            )
+        })?;
+    let mut output = tempfile::Builder::new()
+        .prefix(".pirate-cinema-")
+        .suffix(".part")
+        .tempfile_in(dir)?;
+    let bytes = std::io::copy(&mut source.by_ref().take(length), &mut output)?;
+    if bytes != length || source.read(&mut [0])? != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Unexpected source size",
+        ));
+    }
+    output.as_file().sync_all()?;
+    output
+        .persist_noclobber(destination)
+        .map_err(|error| error.error)?;
+    Ok(())
+}
+
 pub fn is_active(hash: &str) -> Result<bool, String> {
     Ok(crate::fx_stream::is_active(hash))
 }
@@ -723,6 +798,22 @@ pub fn buffer_status() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn explicit_video_copy_keeps_incomplete_and_duplicate_outputs_off_the_destination() {
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("video.mp4");
+        for bad in [&b"short"[..], &b"too long"[..]] {
+            let error = super::publish_video_copy(bad, 6, &destination).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+        }
+        super::publish_video_copy(&b"video!"[..], 6, &destination).unwrap();
+        assert!(super::publish_video_copy(&b"other!"[..], 6, &destination).is_err());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"video!");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
     use super::*;
     #[test]
     fn cached_card_import_is_once_and_forgetting_never_reimports_history() {

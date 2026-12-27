@@ -398,6 +398,8 @@ fn App() -> Element {
         }
     });
     let mut return_page = use_signal(|| Page::Library);
+    let mut saving_video = use_signal(|| false);
+    let mut save_status = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut metadata_status = use_signal(String::new);
     let mut pending_duplicate = use_signal(|| None::<(SearchResult, bool)>);
@@ -1332,6 +1334,41 @@ fn App() -> Element {
         }
     };
 
+    let save_video = move |(hash, file): (String, VideoFile)| {
+        if saving_video() {
+            return;
+        }
+        saving_video.set(true);
+        save_status.set(String::new());
+        let locale = language();
+        spawn(async move {
+            let name = file.name.rsplit(['/', '\\']).next().unwrap_or("video");
+            let name = name.replace([':', '*', '?', '"', '<', '>', '|'], "_");
+            if let Some(destination) = rfd::AsyncFileDialog::new()
+                .set_file_name(name)
+                .save_file()
+                .await
+            {
+                save_status.set(locale.pick("Сохранение видео…", "Saving video…").into());
+                let path = destination.path().to_owned();
+                let result = tokio::task::spawn_blocking(move || {
+                    desktop_engine::save_video_file(&hash, &file, &path)
+                })
+                .await;
+                let message = match result {
+                    Ok(Ok(())) => locale.pick("Видео сохранено", "Video saved").to_owned(),
+                    Ok(Err(error)) => format!(
+                        "{}: {error}",
+                        locale.pick("Не удалось сохранить видео", "Could not save video")
+                    ),
+                    Err(error) => error.to_string(),
+                };
+                save_status.set(message);
+            }
+            saving_video.set(false);
+        });
+    };
+
     let toggle_collection = move |(torrent, list, included): (Torrent, CollectionList, bool)| {
         let result = history_path()
             .and_then(|path| HistoryStore::open(&path).map_err(|error| error.to_string()))
@@ -1753,6 +1790,14 @@ fn App() -> Element {
                         }
                     }
                     main { class: "app-content",
+                        if !save_status.read().is_empty() {
+                            div { class: "app-notice", role: "status",
+                                span { "{save_status.read()}" }
+                                if !saving_video() {
+                                    button { class: "button ghost small", onclick: move |_| save_status.set(String::new()), {language().pick("Закрыть", "Dismiss")} }
+                                }
+                            }
+                        }
                         if !server.read().error.is_empty() {
                             div { class: "app-notice error", role: "alert",
                                 span { "{server.read().error}" }
@@ -1968,6 +2013,8 @@ fn App() -> Element {
                                     metadata_status: metadata_status(),
                                     on_back: move |_| page.set(Page::Library),
                                     on_play: play_file,
+                                    on_save: save_video,
+                                    saving: saving_video(),
                                     shared_busy: busy,
                                     on_media_type: update_media_type,
                                     on_title: update_title,
