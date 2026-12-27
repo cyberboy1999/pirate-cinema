@@ -26,3 +26,9 @@
 - Confirmed packaged Flatpak playback, paused seek from 7 to 14 seconds, normal close and persisted playback position under Debian 12 userspace.
 - Test-driver scroll computation and a process-only GTK scale override did not reduce Wayland p95. The Wayland frame-pacing cause remains open.
 - Prepared an isolated GUI migration fixture. The private Documents Portal failed its FUSE mount, so full chooser and restart confirmation require the normal desktop portal. **NOT READY** remains in effect.
+
+## Native Wayland isolation checkpoint
+
+- Completed the 0/50/600-card comparison on native Wayland. AppImage p95 was 16 ms idle and 69/70 ms with 50/600 cards. The standalone GTK control was faster, and minimal Dioxus/Wry reproduced 68 ms p95 for 50 cards in all three runs.
+- The AppImage trace showed 68.4 ms p95 between top-level frame requests and 4.1 ms p95 before the matching callback. This localizes the observed delay to the request cadence and leaves the exact trigger in the embedded rendering path open.
+- Documented optional per-launch XWayland commands. Package defaults and binaries are unchanged. The manual portal and Windows scenarios are in TEST_REPORT.md. **NOT READY** remains the release decision.

@@ -15,3 +15,15 @@ Each run writes `metrics.csv`, `events.jsonl`, `app.log` and `report.md`. The pr
 The diagnostics harness does not capture video. For an owner-approved recording in OBS, select the single Pirate Cinema window in the PipeWire screen capture portal and save `video.mp4` beside the run. Repeat the performance pass with recording off.
 
 For a direct `flatpak run` launch, the monitor records that specific Flatpak instance, includes its inner processes in metrics, and stops it when the run ends. A launch wrapper may open a descriptor at `PIRATE_CINEMA_TEST_INSTANCE_FILE` and forward its number to `flatpak run --instance-id-fd` to enable the same handling. Use only a separate test profile and test directory when granting file access to the Flatpak.
+
+## Optional XWayland launch
+
+On a Wayland desktop with XWayland available, these commands select GTK's X11 backend for one launch. The package defaults and desktop settings stay in place.
+
+```sh
+GDK_BACKEND=x11 ./Pirate-Cinema-1.0.2-x86_64.AppImage
+flatpak run --nosocket=wayland --socket=x11 --env=GDK_BACKEND=x11 \
+  io.github.cyberboy1999.PirateCinema
+```
+
+The Flatpak command grants the sandbox access to the shared X11 display for that launch. Use the ordinary launch command for native Wayland. [Flatpak socket permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html)

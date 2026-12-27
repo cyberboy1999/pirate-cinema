@@ -127,3 +127,33 @@ Three paired Wayland runs of the packaged AppImage compared the system default w
 The private D-Bus session's real Documents Portal could not mount its own FUSE filesystem. The kernel reported `Operation not permitted`. No desktop settings were changed. The host portal grant checks and the staged import unit test still pass as separate evidence. The owner-facing chooser and restart need confirmation in a normal desktop session. A synthetic AppImage-format backup with the verified 6/18-second playback row and an isolated launch/verify helper are ready under `runs/gui-profile-transfer`. Only the separate target tree is granted to the Flatpak before opening the chooser.
 
 Static CI validation covered the release job dependency graph, tag-only publication condition, Flatpak bundle upload glob and manifest identity. Desktop and AppStream validators passed. Both local candidate hashes match. The CI publication workflow was not dispatched.
+
+## Native Wayland catalog size and toolkit controls
+
+Three passes on CachyOS compared the release-format AppImage payload with a standalone GTK3 WebKitGTK 2.54.6 control in a 1440 × 900 logical window. Both ran on the same native Wayland session and GPU driver with fresh isolated XDG state, synthetic catalogs and the same scroll benchmark. The control rendered representative card markup and the same 30 PNGs. The 0-card case had no scrolling. The intermediate control run that overlapped the protocol trace was moved out of the accepted series and rerun independently.
+
+| Cards and test surface | Frame interval p95, ms | UI timer delay p95, ms | WebKit CPU, % of one logical CPU |
+| --- | ---: | ---: | ---: |
+| 0, AppImage idle | 16 | 2 | 1.3 |
+| 0, GTK control idle | 16 | 2 | 0.9 |
+| 50, AppImage scrolling | 69 | 20 | 98.2 |
+| 50, GTK control scrolling | 18 | 3 | 18.2 |
+| 50, Dioxus/Wry control scrolling | 68 | 19 | 90.0 |
+| 600, AppImage scrolling | 70 | 20 | 99.9 |
+| 600, GTK control scrolling | 20 | 16 | 98.8 |
+
+Values are medians of the three runs. AppImage frame p95 was 70/69/68 ms for 50 cards and 69/70/72 ms for 600. System-wide GPU medians varied across runs, including idle runs. These readings cannot attribute load to the application. The 600-card GTK control also used almost an entire CPU core in the WebKit process and continued to issue frames much faster than the AppImage.
+
+The minimal Dioxus/Wry control used the GTK control's card markup, equivalent images via a scoped local asset handler and the existing diagnostics protocol. It reached 68 ms p95 on each of three 50-card runs. These results reproduce the symptom independently of the application's library preparation, database work and full UI. The probes differ in document loading, window setup and WebView embedding. The measurements do not identify which of those differences triggers the slower path.
+
+A separate 50-card client protocol trace recorded 1440 × 900 toplevel configure events for both surfaces at advertised output modes near 300 Hz. AppImage top-level frame requests had median 63.8 ms and p95 68.4 ms between requests. The matching request-to-callback delay was 2.7 ms median and 4.1 ms p95. The standalone control emitted regular EGL-queue callbacks at about 16.7 ms during scrolling, with top-level default-queue frame requests confined to startup. The visible gap in the AppImage is between requests. The trace gives no indication that the compositor held those matched callbacks for the full frame interval. It does not isolate a particular WebKit, Wry, GTK or NVIDIA defect.
+
+Raw timing, process and filtered protocol records are in `runs/wayland-size-matrix` in the Btrfs workspace. The app and package defaults remain unchanged. The documented per-launch XWayland option measured 22–23 ms p95 in prior CachyOS package tests. The native Wayland result exceeds the 35 ms acceptance threshold.
+
+## Remaining manual checks
+
+1. On the normal CachyOS desktop, run `runs/gui-profile-transfer/check-transfer.sh run` from the Btrfs workspace. Open **Settings → Maintenance → Import AppImage backup**, select the printed `backup` folder via the system chooser, then close the app normally.
+2. Run the same command again. Confirm that Library shows **Owned QA fixture**, then close the app and run `runs/gui-profile-transfer/check-transfer.sh verify`. Expect SQLite integrity `ok`, the saved 6/18-second position and matching settings, with the original isolated target profile still empty.
+3. On Windows, use an isolated test account or profile. Install the known Windows 1.0.1 package, create test settings, a library record and playback progress, then install the 1.0.2 NSIS candidate over it. Verify WebView2 startup, library/navigation/search, preserved settings and progress, owned-media playback/seek, audio selection if applicable, and normal close. Record installer version, Windows version, WebView2 version and results.
+
+**NOT READY.** Native Wayland still misses the scrolling threshold. The normal desktop chooser import and Windows/NSIS checks remain open. No package rebuild was required for this documentation checkpoint.

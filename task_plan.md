@@ -27,3 +27,9 @@
 - P2: The scroll driver and GTK scale probes did not reduce Wayland p95. No experimental UI or renderer changes are in the candidate.
 - P4: The local historical-source Flatpak upgrade and the final Flatpak playback/seek/close case passed on Debian 12 userspace. A normal-session GUI profile transfer and Windows regression remain open.
 - P5: Rechecked workflow metadata and candidate SHA-256. **NOT READY** remains the release decision.
+
+## Native Wayland isolation checkpoint
+
+- P2: The small-catalog, standalone GTK and minimal Dioxus/Wry controls and the Wayland protocol trace are complete. Native AppImage scroll p95 is 69–70 ms against the 35 ms gate. A native fix is unverified. A per-launch XWayland option is documented.
+- P4: Automated and packaged Linux checks remain recorded. Follow the normal desktop chooser and Windows steps in TEST_REPORT.md to close the remaining manual gates.
+- P5: Keep the verified local packages and SHA-256 files. **NOT READY**. No publication or remote Git actions.
