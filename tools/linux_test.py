@@ -1,0 +1,176 @@
+"""Run Pirate Cinema with isolated data and collect local process measurements."""
+
+import argparse
+import csv
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import sqlite3
+import statistics
+import subprocess
+import time
+
+
+def copy_profile(source, target):
+    """Use SQLite's backup API so a committed WAL cannot be lost in the copy."""
+    for entry in source.iterdir():
+        if entry.is_symlink() or entry.name.endswith(("-wal", "-shm", "-journal")):
+            continue
+        destination = target / entry.name
+        if entry.is_dir():
+            destination.mkdir()
+            copy_profile(entry, destination)
+        elif entry.is_file() and entry.suffix == ".sqlite":
+            with sqlite3.connect(entry.as_uri() + "?mode=ro", uri=True) as db:
+                with sqlite3.connect(destination) as snapshot:
+                    db.backup(snapshot)
+        elif entry.is_file():
+            shutil.copyfile(entry, destination)
+
+
+def sample_processes(group):
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            name, stat = (proc / "stat").read_text().rsplit(")", 1)
+            fields = stat.split()
+            # Browsers may create their own process groups but share the session.
+            if int(fields[3]) != group:
+                continue
+            io = {}
+            try:
+                io = dict(line.split(":") for line in (proc / "io").read_text().splitlines())
+            except OSError:
+                pass
+            yield [proc.name, name.partition("(")[2], int(fields[11]) + int(fields[12]),
+                   int(fields[21]) * os.sysconf("SC_PAGE_SIZE"),
+                   io.get("read_bytes", "").strip(), io.get("write_bytes", "").strip()]
+        except (OSError, ValueError, IndexError):
+            continue
+
+
+def command_output(*args):
+    try:
+        return subprocess.check_output(args, stderr=subprocess.DEVNULL, text=True, timeout=1).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+
+def timing_report(path, launch):
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    samples = [record["data"] for record in records if record["event"] == "webview_timing"]
+    first = next((sample for sample in samples if sample["kind"] == "first_frames"), None)
+    batches = [sample for sample in samples if sample["kind"] == "batch" and sample["scrolls"]]
+    result = []
+    if first:
+        result.append(f"- First WebView frames: {(first['epoch_s'] - launch) * 1000:.1f} ms")
+    for key, label in (("frames_ms", "Frame interval"), ("timer_delays_ms", "UI timer delay")):
+        values = sorted(value for batch in batches for value in batch[key])
+        if values:
+            p95 = values[(len(values) * 95 + 99) // 100 - 1]
+            result.append(f"- {label} during scroll: median {statistics.median(values):.1f} ms, "
+                          f"p95 {p95:.1f} ms ({len(values)} samples)")
+    for record in records:
+        if record["event"] in {"read_library", "load_library_ui"}:
+            result.append(f"- {record['event']}: {record['data']['ms']:.1f} ms")
+    return "\n".join(result) or "No instrumented UI timing events were received."
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True, help="new, private run directory")
+    parser.add_argument("--profile", type=Path, help="optional profile directory to snapshot")
+    parser.add_argument("--seconds", type=float, default=90)
+    parser.add_argument("--label", default="manual")
+    parser.add_argument("--scroll-library", action="store_true",
+                        help="open Library and perform a repeatable scroll in an instrumented build")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command or args.seconds <= 0:
+        parser.error("provide a command after -- and a positive duration")
+
+    out = args.out.resolve()
+    source = args.profile.resolve(strict=True) if args.profile else None
+    if source and out.is_relative_to(source):
+        parser.error("run output must be outside the source profile")
+    out.mkdir(mode=0o700, parents=True)
+    profile = out / "profile"
+    profile.mkdir()
+    if source:
+        copy_profile(source, profile)
+    for folder in ("xdg-data", "xdg-cache", "xdg-config"):
+        (out / folder).mkdir()
+    env = os.environ | {
+        "PIRATE_CINEMA_DATA_DIR": str(profile),
+        "XDG_DATA_HOME": str(out / "xdg-data"),
+        "XDG_CACHE_HOME": str(out / "xdg-cache"),
+        "XDG_CONFIG_HOME": str(out / "xdg-config"),
+        "RUST_BACKTRACE": "1",
+        "PIRATE_CINEMA_TEST_EVENTS": str(out / "events.jsonl"),
+        "PIRATE_CINEMA_TEST_SCROLL": str(int(args.scroll_library)),
+    }
+    start = time.monotonic()
+    epoch = time.time()
+    with (out / "events.jsonl").open("a", buffering=1) as events:
+        with (out / "app.log").open("w") as log, (out / "metrics.csv").open("w") as metrics:
+            def event(name, **details):
+                events.write(json.dumps({"epoch_s": time.time(), "event": name, **details}) + "\n")
+
+            writer = csv.writer(metrics)
+            writer.writerow(["epoch_s", "elapsed_s", "pid", "process", "cpu_ticks",
+                             "rss_bytes", "read_bytes", "write_bytes", "gpu_device_sample"])
+            event("launch", label=args.label)
+            app = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                   start_new_session=True)
+            reason = "exited"
+            try:
+                while app.poll() is None and time.monotonic() - start < args.seconds:
+                    elapsed = time.monotonic() - start
+                    for row in sample_processes(app.pid):
+                        writer.writerow([epoch + elapsed, elapsed, *row, ""])
+                    gpu = command_output("nvidia-smi", "--query-gpu=index,utilization.gpu,memory.used",
+                                         "--format=csv,noheader,nounits")
+                    if gpu:
+                        writer.writerow([epoch + elapsed, elapsed, "", "", "", "", "", "", gpu])
+                    metrics.flush()
+                    time.sleep(max(0, 0.5 - (time.monotonic() - start - elapsed)))
+                if app.poll() is None:
+                    reason = "time_limit"
+            except KeyboardInterrupt:
+                reason = "interrupted"
+            finally:
+                # The session belongs to this run. Clean up children left after app exit.
+                try:
+                    os.killpg(app.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    app.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(app.pid, signal.SIGKILL)
+                    app.wait()
+                event("exit", reason=reason, returncode=app.returncode)
+    (out / "report.md").write_text(
+        f"# Pirate Cinema Linux run\n\n"
+        f"- Label: {args.label}\n"
+        f"- Kernel: {os.uname().release}\n"
+        f"- OS: {command_output('lsb_release', '-ds') or Path('/etc/os-release').read_text().splitlines()[0]}\n"
+        f"- Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}\n"
+        f"- GTK backend override: {os.environ.get('GDK_BACKEND', 'none')}\n"
+        f"- WebKitGTK: {command_output('pkg-config', '--modversion', 'webkit2gtk-4.1') or 'unknown'}\n"
+        f"- GPU: {command_output('nvidia-smi', '--query-gpu=name,driver_version', '--format=csv,noheader') or 'unknown'}\n"
+        f"- CPU ticks per second: {os.sysconf('SC_CLK_TCK')}\n"
+        f"- Exit: {reason} ({app.returncode})\n\n"
+        "GPU samples describe the whole device. WebKit subprocess RSS is reported separately.\n"
+        "Review events.jsonl for application timestamps and app.log for errors.\n\n"
+        + timing_report(out / "events.jsonl", epoch) + "\n"
+    )
+    return app.returncode if reason == "exited" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

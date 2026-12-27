@@ -3,6 +3,14 @@
 #[path = "ui/app_ui.rs"]
 mod app_ui;
 
+#[cfg(target_os = "linux")]
+#[path = "ui/linux_diagnostics.rs"]
+mod linux_diagnostics;
+
+#[cfg(target_os = "linux")]
+#[path = "ui/linux_posters.rs"]
+mod linux_posters;
+
 #[cfg(feature = "rutube-prototype")]
 #[path = "../rutube_prototype.rs"]
 mod rutube_prototype;
@@ -153,6 +161,8 @@ struct WebPlayback {
 struct TrayState(tray_icon::TrayIcon);
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    linux_diagnostics::startup();
     if let Some(magnet) = std::env::args()
         .skip(1)
         .find(|argument| argument.contains("magnet:") && !argument.is_empty())
@@ -204,6 +214,10 @@ fn main() {
 
 #[component]
 fn App() -> Element {
+    #[cfg(target_os = "linux")]
+    use_future(linux_diagnostics::sample_ui);
+    #[cfg(target_os = "linux")]
+    linux_posters::register();
     let _shutdown_guard = use_hook(|| Arc::new(ShutdownGuard));
     let desktop = dioxus::desktop::use_window();
     let brand_icon = png_data_uri(APP_ICON);
@@ -2131,11 +2145,29 @@ fn refresh_server(
 ) {
     busy.set(true);
     spawn(async move {
-        let result = tokio::task::spawn_blocking(move || read_library(&endpoint)).await;
+        let result = tokio::task::spawn_blocking(move || {
+            #[cfg(target_os = "linux")]
+            let library = linux_diagnostics::timed("read_library", || read_library(&endpoint));
+            #[cfg(not(target_os = "linux"))]
+            let library = read_library(&endpoint);
+            let (version, torrents) = library?;
+            let load = || {
+                (
+                    load_library_cards(&torrents).unwrap_or_default(),
+                    load_continue_items(&torrents).unwrap_or_default(),
+                )
+            };
+            #[cfg(target_os = "linux")]
+            let (loaded_cards, loaded_recent) = linux_diagnostics::timed("load_library_ui", load);
+            #[cfg(not(target_os = "linux"))]
+            let (loaded_cards, loaded_recent) = load();
+            Ok::<_, String>((version, torrents, loaded_cards, loaded_recent))
+        })
+        .await;
         server.set(match result {
-            Ok(Ok((version, torrents))) => {
-                cards.set(load_library_cards(&torrents).unwrap_or_default());
-                recent.set(load_continue_items(&torrents).unwrap_or_default());
+            Ok(Ok((version, torrents, loaded_cards, loaded_recent))) => {
+                cards.set(loaded_cards);
+                recent.set(loaded_recent);
                 ServerState {
                     version,
                     torrents,
@@ -2654,14 +2686,19 @@ fn load_library_cards(torrents: &[Torrent]) -> Result<Vec<LibraryCard>, String> 
                 .as_ref()
                 .and_then(|item| item.poster_file.as_ref())
                 .and_then(|name| {
-                    let path = poster_dir.join(name);
-                    let bytes = std::fs::read(path).ok()?;
-                    (bytes.len() <= 8 * 1024 * 1024).then(|| {
-                        format!(
-                            "data:image/jpeg;base64,{}",
-                            base64::engine::general_purpose::STANDARD.encode(bytes)
-                        )
-                    })
+                    #[cfg(target_os = "linux")]
+                    return linux_posters::url(&poster_dir, name);
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        let path = poster_dir.join(name);
+                        let bytes = std::fs::read(path).ok()?;
+                        (bytes.len() <= 8 * 1024 * 1024).then(|| {
+                            format!(
+                                "data:image/jpeg;base64,{}",
+                                base64::engine::general_purpose::STANDARD.encode(bytes)
+                            )
+                        })
+                    }
                 });
             LibraryCard {
                 favorite: favorites.contains(&torrent.hash),

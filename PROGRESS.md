@@ -1,0 +1,6 @@
+# Linux stabilization progress
+
+- Public main was 5590f8bef3b554283282a8dcc6d782fc7560f830. It updated the download center for 1.0.1; the published tag at 21635d0783f6bd7bb1185bb0aee0f26676d0316c holds the FX-Torrent release source. Created the local feature branch from public main and merged the exact tag commit without conflicts.
+- Kept the dirty NTFS worktree intact. The status digest before and after the baseline setup was d9a117ab5b7a7e2e057501ec31ebb98a9b63dc071d7bd8af8fb3baec1d24ae67. The separate Btrfs tree protects the existing staged and unstaged work and keeps Linux build outputs off NTFS.
+- Built the process sampling harness and added opt-in WebView timing. The original pre-reset profile has not been identified. The available profile is being compared to a new profile with the same SQLite library. A synthetic large catalog covers the long-list case independently.
+- Verified on Flathub that GNOME 50 uses Rust SDK extension branch 25.08 and codecs-extra branch 25.08-extra. Runtime installation and sandbox checks are pending.
