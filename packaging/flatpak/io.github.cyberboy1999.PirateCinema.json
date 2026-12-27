@@ -49,7 +49,8 @@
         "append-path": "/usr/lib/sdk/rust-stable/bin",
         "env": {
           "CARGO_HOME": "/run/build/pirate-cinema/cargo-home",
-          "CARGO_PROFILE_RELEASE_DEBUG": "0"
+          "CARGO_PROFILE_RELEASE_DEBUG": "0",
+          "LIBRARY_PATH": "/app/lib"
         }
       },
       "build-commands": [
