@@ -16,7 +16,11 @@ import time
 def copy_profile(source, target):
     """Use SQLite's backup API so a committed WAL cannot be lost in the copy."""
     for entry in source.iterdir():
-        if entry.is_symlink() or entry.name.endswith(("-wal", "-shm", "-journal")):
+        if (
+            entry.is_symlink()
+            or entry.name.endswith(("-wal", "-shm", "-journal"))
+            or (source.name == "rqbit" and entry.name == "downloads")
+        ):
             continue
         destination = target / entry.name
         if entry.is_dir():
@@ -60,6 +64,32 @@ def command_output(*args):
 
 
 
+
+def profile_report(path):
+    if not path.is_file():
+        return []
+    results = []
+    queries = {
+        "integrity": "PRAGMA quick_check",
+        "library rows": "SELECT count(*) FROM engine_library",
+        "playback rows": "SELECT count(*) FROM media_file_history",
+        "metadata rows": "SELECT count(*) FROM media_metadata",
+        "collection rows": "SELECT count(*) FROM media_collections",
+    }
+    try:
+        with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1) as db:
+            for label, query in queries.items():
+                started = time.monotonic()
+                try:
+                    value = db.execute(query).fetchone()[0]
+                except sqlite3.Error:
+                    value = "unavailable"
+                elapsed = (time.monotonic() - started) * 1000
+                results.append(f"- SQLite {label}: {value} ({elapsed:.2f} ms)")
+    except sqlite3.Error:
+        results.append("- SQLite snapshot could not be opened read-only")
+    return results
+
 def timing_report(path, launch):
     records = [json.loads(line) for line in path.read_text().splitlines()]
     samples = [record["data"] for record in records if record["event"] == "webview_timing"]
@@ -83,6 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="new, private run directory")
     parser.add_argument("--profile", type=Path, help="optional profile directory to snapshot")
+    parser.add_argument("--warm-from", type=Path, help="copy the isolated profile and XDG state of a prior run")
     parser.add_argument("--seconds", type=float, default=90)
     parser.add_argument("--label", default="manual")
     parser.add_argument("--scroll-library", action="store_true",
@@ -90,13 +121,17 @@ def main():
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if args.profile and args.warm_from:
+        parser.error("--profile and --warm-from are mutually exclusive")
     if not command or args.seconds <= 0:
         parser.error("provide a command after -- and a positive duration")
 
     out = args.out.resolve()
-    source = args.profile.resolve(strict=True) if args.profile else None
-    if source and out.is_relative_to(source):
-        parser.error("run output must be outside the source profile")
+    warm = args.warm_from.resolve(strict=True) if args.warm_from else None
+    source = (warm / "profile") if warm else args.profile
+    source = source.resolve(strict=True) if source else None
+    if (source and out.is_relative_to(source)) or (warm and out.is_relative_to(warm)):
+        parser.error("run output must be outside the source run and profile")
     out.mkdir(mode=0o700, parents=True)
     profile = out / "profile"
     profile.mkdir()
@@ -104,6 +139,8 @@ def main():
         copy_profile(source, profile)
     for folder in ("xdg-data", "xdg-cache", "xdg-config"):
         (out / folder).mkdir()
+        if warm and (warm / folder).is_dir():
+            copy_profile(warm / folder, out / folder)
     env = os.environ | {
         "PIRATE_CINEMA_DATA_DIR": str(profile),
         "XDG_DATA_HOME": str(out / "xdg-data"),
@@ -157,6 +194,7 @@ def main():
     (out / "report.md").write_text(
         f"# Pirate Cinema Linux run\n\n"
         f"- Label: {args.label}\n"
+        f"- Startup state: {'reused isolated data' if warm else 'fresh XDG state'}\n"
         f"- Kernel: {os.uname().release}\n"
         f"- OS: {command_output('lsb_release', '-ds') or Path('/etc/os-release').read_text().splitlines()[0]}\n"
         f"- Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}\n"
@@ -167,7 +205,8 @@ def main():
         f"- Exit: {reason} ({app.returncode})\n\n"
         "GPU samples describe the whole device. WebKit subprocess RSS is reported separately.\n"
         "Review events.jsonl for application timestamps and app.log for errors.\n\n"
-        + timing_report(out / "events.jsonl", epoch) + "\n"
+        + timing_report(out / "events.jsonl", epoch) + "\n\n"
+        + "\n".join(profile_report(profile / "history.sqlite")) + "\n"
     )
     return app.returncode if reason == "exited" else 0
 

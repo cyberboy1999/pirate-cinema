@@ -4,3 +4,7 @@
 - Kept the dirty NTFS worktree intact. The status digest before and after the baseline setup was d9a117ab5b7a7e2e057501ec31ebb98a9b63dc071d7bd8af8fb3baec1d24ae67. The separate Btrfs tree protects the existing staged and unstaged work and keeps Linux build outputs off NTFS.
 - Built the process sampling harness and added opt-in WebView timing. The original pre-reset profile has not been identified. The available profile is being compared to a new profile with the same SQLite library. A synthetic large catalog covers the long-list case independently.
 - Verified on Flathub that GNOME 50 uses Rust SDK extension branch 25.08 and codecs-extra branch 25.08-extra. Runtime installation and sandbox checks are pending.
+
+- Reproduced synchronous library preparation at a median 610 ms on the 600-card case. The optimized worker and on-demand cached posters reduced preparation to 55 ms in the two successful optimized runs; startup outliers still need tracing.
+- Added SDK source packaging and staged AppImage backup import. Flatpak uses runtime FFmpeg/ffprobe and GStreamer; only the missing tray and xdo libraries are app modules.
+- Added a Flatpak job and download classification without publishing. Bumped the local candidate to 1.0.2. The release-quality build and repeat GUI tests remain in progress.

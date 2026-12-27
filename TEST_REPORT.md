@@ -16,3 +16,26 @@ Before changing that workload, require the median library preparation time acros
 ## GNOME 50 runtime
 
 The installed x86_64 SDK reported GTK 3.24.52, WebKitGTK 4.1 API version 2.54.4 and GStreamer 1.26.11. The matching runtime supplies FFmpeg and ffprobe 7.1.3, the libx264 and AAC encoders and GStreamer H.264/AAC support with the normal codecs extension. Use these runtime binaries directly. The SDK supplies NASM for the Rust build. It lacks libxdo and Ayatana, which are built by the manifest.
+
+## Interim performance measurements
+
+CachyOS under XWayland. Results below are the median of the indicated successful instrumented runs. Frame interval and timer delay are medians of the per-run p95 values. RSS is the sum of sampled process RSS and can count shared pages more than once.
+
+| Synthetic 600-card catalog | Baseline (3 runs) | Optimized (2 runs) |
+| --- | ---: | ---: |
+| First WebView frames | 1072.4 ms | 387.3 ms |
+| Library preparation | 610.3 ms | 54.6 ms |
+| Scroll frame interval p95 | 35.0 ms | 33.5 ms |
+| Scroll UI timer delay p95 | 19.0 ms | 16.5 ms |
+| Peak process-tree RSS | 603.6 MiB | 453.3 MiB |
+
+One optimized synthetic run and three optimized small-profile runs emitted Rust startup events but did not reach WebView timing within 13 seconds. Those runs are excluded from the table and require investigation. They prevent passing startup acceptance on the available evidence. The two successful optimized synthetic measurements are preliminary.
+
+Across three published AppImage startup samples per variant, median peak process-tree RSS was 427.3 MiB with the same library in a fresh profile and 477.2 MiB with the available profile copy. Median main-process CPU over the eight-second sample was 2.4% and 2.3% of one CPU, respectively. These startup samples had no frame instrumentation.
+
+## Verification to date
+
+- Locked offline Rust suite with isolated loopback on the instrumented v1.0.1 source: 82 library tests and 12 desktop tests passed, with 8 ignored. All seven JavaScript controller files passed.
+- The AppImage migration unit test passed independently. It covers the SQLite catalog, copied settings, rejection of a repeated import, rejection of invalid input and preservation of the existing profile.
+- The GNOME 50 runtime probed a generated video with AVC and two AAC audio tracks, sought to five seconds, selected the second audio track and produced an HLS playlist and segments.
+- Desktop and AppStream metadata validation passed. The first Flatpak package build reached SDK setup but this host rejected the rofiles-fuse mount; the build now uses flatpak-builder's file-copy mode.
