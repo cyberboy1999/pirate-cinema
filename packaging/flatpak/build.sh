@@ -24,6 +24,26 @@ shared_commit=34add58f536223b780a3c9f077980cdaa51fc81f
 curl -fsSL "https://codeload.github.com/flathub/shared-modules/tar.gz/$shared_commit" -o "$stage/shared-modules.tar.gz"
 echo "8e1c356d1c20a5e94cf7fe0c59887c69fdd7e779dda8a3c7199898ac246d4472  $stage/shared-modules.tar.gz" | sha256sum -c
 tar -xf "$stage/shared-modules.tar.gz" --strip-components=1 -C "$stage/shared-modules"
+python3 - "$stage/shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+recipe = json.loads(path.read_text())
+for item in [recipe, *recipe["modules"]]:
+    if not isinstance(item, dict):
+        continue
+    name = item["name"]
+    cleanup = item.get("cleanup", [])
+    if "/share" in cleanup:
+        cleanup[cleanup.index("/share")] = "/share/libayatana-indicator"
+    item.setdefault("post-install", []).append(
+        f"install -Dm644 COPYING* -t /app/share/licenses/{name}"
+    )
+path.write_text(json.dumps(recipe, indent=2) + "\n")
+PYTHON
+
 
 lock_sum="$(git -C "$root" show "$revision:desktop-rust/Cargo.lock" | sha256sum | cut -d ' ' -f1)"
 archive="$output/cargo-vendor-$lock_sum.tar"

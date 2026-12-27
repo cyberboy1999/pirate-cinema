@@ -61,7 +61,8 @@
         "install -Dm644 packaging/flatpak/io.github.cyberboy1999.PirateCinema.metainfo.xml -t /app/share/metainfo",
         "install -Dm644 build/icon.png /app/share/icons/hicolor/512x512/apps/io.github.cyberboy1999.PirateCinema.png",
         "install -Dm644 LICENSE THIRD_PARTY_NOTICES.md -t /app/share/doc/pirate-cinema",
-        "install -Dm644 desktop-rust/patches/fx-torrent/LICENSE /app/share/doc/pirate-cinema/FX-Torrent-LICENSE"
+        "install -Dm644 desktop-rust/patches/fx-torrent/LICENSE /app/share/doc/pirate-cinema/FX-Torrent-LICENSE",
+        "python3 packaging/flatpak/install-cargo-licenses.py desktop-rust/vendor /app/share/licenses/cargo"
       ],
       "sources": [
         {
