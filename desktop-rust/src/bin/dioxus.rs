@@ -1341,10 +1341,13 @@ fn App() -> Element {
         saving_video.set(true);
         save_status.set(String::new());
         let locale = language();
+        let parent = dioxus::desktop::window().window.clone();
         spawn(async move {
             let name = file.name.rsplit(['/', '\\']).next().unwrap_or("video");
             let name = name.replace([':', '*', '?', '"', '<', '>', '|'], "_");
             if let Some(destination) = rfd::AsyncFileDialog::new()
+                .set_parent(parent.as_ref())
+                .set_title(locale.pick("Сохранить видео", "Save video"))
                 .set_file_name(name)
                 .save_file()
                 .await
