@@ -99,3 +99,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Check compositor fullscreen transitions, scoped Wayland header sizing, and stage-specific FX-Torrent timeout diagnostics in the unified package.
 
 - Unified local Flatpak built and checked for compact native Wayland header, fullscreen enter/exit, backward seek and XWayland scroll. A later real-session test should confirm sustained video presentation and the physical fullscreen controls. Keep the VPN-dependent timeout and reported stutter open until reproduced. Windows/NSIS remains separate.
+
+- Track the confirmed physical frame-order defect. Correlate a consented native Wayland test-window recording with video callback pixel/PTS data to distinguish the compositor/display path from earlier stages. The isolated Xvfb and encoder controls do not reproduce the phone evidence. Do not mark the defect fixed or the candidate READY.

@@ -90,3 +90,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - The 600-card smoke measured frame p95 29 ms Wayland and 25 ms XWayland. A supervised 60-minute playback/navigation test and restart remain pending. The new candidate is not release-ready.
 
 - Preserved and checksummed both owner-session logs. Investigated persistent seek stutter and could not reproduce it in controlled local X11 and native Wayland playback. The unified QA Flatpak adds opt-in video diagnostics, corrects the fullscreen bridge, labels FX-Torrent timeout stages, and reduces the measured Flatpak Wayland titlebar from 48 to 40 logical pixels. Overall release remains NOT READY.
+
+- Added opt-in pixel and PTS capture after the owner provided a phone recording with backwards displayed frame numbers. The controlled source, encoded segments, native WebKit readback and confident Xvfb screen samples did not show an unexpected regression. The synthetic positive control detected both reported reversals. Isolated nested KWin capture was unavailable. The QA package from faaa5d4 remains preserved. **NOT READY** pending localization of the physical presentation defect.
