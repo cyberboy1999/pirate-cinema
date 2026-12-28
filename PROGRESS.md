@@ -81,3 +81,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Rebuilt Linux AppImage 62622a2 verified on WSLg Wayland and XWayland. Existing WebKit playback harness connected through locally installed Node.js and opened the owned fixture in isolated Xvfb; it reached its 100-second deadline before media metadata was observed.
 
 - Confirmed the live loopback FX Range to FFmpeg/HLS pipeline and base WebKit codecs for the same synthetic source. No source changes and no rebuild of packaged artifacts. Temporary Rust example source and harnesses are kept outside the release checkout under ../.
+
+- Added runtime-only WebKit Network/Console/media instrumentation in the isolated Xvfb harness. Connection and page traffic verified; failed to establish a Play click on the synthetic file in this run. No production change or package rebuild.
