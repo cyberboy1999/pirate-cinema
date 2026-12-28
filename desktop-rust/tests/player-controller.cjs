@@ -10,7 +10,7 @@ assert.match(source, /remote_window\.set_fullscreen\(status\.fullscreen\)/);
 let script = source.split('let script = format!(')[2].split('r#"')[1].split('"#,')[0];
 for (const [key, value] of Object.entries({
   selector:'"torrent-1"', episodes:JSON.stringify([1,2,3].map(id => ({id,name:`S01E0${id}.mkv`}))),
-  torrent_hash:'"torrent"',current_file_id:'1',next_episode_id:'2',audio_preference:'null',auto_next:'true',linux_fullscreen:'true',
+  torrent_hash:'"torrent"',current_file_id:'1',next_episode_id:'2',audio_preference:'null',auto_next:'true',playback_diagnostics:'true', linux_fullscreen:'true',
   hls_js:'',artplayer_js:'',player_state_js:'',
 })) script=script.replaceAll(`{${key}}`,value);
 script=script.replaceAll('{{','{').replaceAll('}}','}');
@@ -82,6 +82,10 @@ const metadata=art=>{art.duration=200;art.template.$video.duration=200;art.templ
     art.emit('fullscreenWeb',active);
     assert.deepEqual(messages.at(-1),{kind:'fullscreen',active});
   }
+  art.template.$video.getVideoPlaybackQuality=()=>({totalVideoFrames:50,droppedVideoFrames:3});
+  art.emit('video:seeking');
+  assert.equal(messages.at(-1).phase,'seeking');
+  assert.equal(messages.at(-1).frames_dropped,3);
   const fragmentPolicy=window.__pirateCinemaHls.options.fragLoadPolicy.default;
   assert.equal(fragmentPolicy.maxTimeToFirstByteMs,75000,'allow the local encoder its full 60-second preparation deadline');
   assert.equal(fragmentPolicy.maxLoadTimeMs,120000);

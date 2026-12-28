@@ -728,6 +728,23 @@ fn App() -> Element {
             art.on('video:waiting', () => {{ retryPosition = art.currentTime || retryPosition; showStatus('Буферизация…'); }});
             art.on('video:pause', saveProgress);
             art.on('video:seeked', saveProgress);
+            const samplePlayback = (phase) => {{
+                if (!{playback_diagnostics} || !video || window.__pirateCinemaArt !== art) return;
+                const quality = video.getVideoPlaybackQuality?.();
+                const ranges = [];
+                for (let i = 0; i < Math.min(video.buffered?.length || 0, 8); i++) {{
+                    ranges.push([video.buffered.start(i), video.buffered.end(i)]);
+                }}
+                dioxus.send({{ kind: 'playback_diagnostics', phase, position: video.currentTime,
+                    ready_state: video.readyState, paused: video.paused, ranges,
+                    frames_total: quality?.totalVideoFrames, frames_dropped: quality?.droppedVideoFrames }});
+            }};
+            if ({playback_diagnostics}) {{
+                for (const phase of ['seeking', 'seeked', 'waiting', 'stalled', 'playing']) {{
+                    art.on('video:' + phase, () => samplePlayback(phase));
+                }}
+            }}
+
             art.on('video:play', () => {{ if (!canStart()) {{ art.pause(); showStatus('Ожидание восстановления окна…'); }} }});
             const onVisibility = () => {{
                 saveProgress();
@@ -949,6 +966,7 @@ fn App() -> Element {
                     if ((state.active_peers ?? state.ActivePeers) === 0) showStatus('Поиск пиров…');
                 }}).catch(() => {{}});
                 saveProgress();
+                samplePlayback('sample');
             }}
             dispose();
             if (window.__pirateCinemaArt === art) {{
@@ -973,7 +991,9 @@ fn App() -> Element {
             player_state_js = PLAYER_STATE_JS,
             audio_preference = audio_preference,
             auto_next = auto_next,
-            linux_fullscreen = cfg!(target_os = "linux")
+            linux_fullscreen = cfg!(target_os = "linux"),
+            playback_diagnostics = cfg!(target_os = "linux")
+                && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some()
         );
         let player_window = desktop.clone();
         spawn(async move {
@@ -1037,6 +1057,12 @@ fn App() -> Element {
                     || value.get("source_file_id").and_then(|item| item.as_i64())
                         != Some(playback.file.id))
                 {
+                    continue;
+                }
+                if value.get("kind").and_then(|item| item.as_str()) == Some("playback_diagnostics")
+                {
+                    #[cfg(target_os = "linux")]
+                    linux_diagnostics::event("playback_timing", value);
                     continue;
                 }
                 if value.get("kind").and_then(|item| item.as_str()) == Some("fullscreen") {

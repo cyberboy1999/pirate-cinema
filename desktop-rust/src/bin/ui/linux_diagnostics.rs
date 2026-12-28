@@ -10,7 +10,7 @@ fn event_path() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
-fn event(name: &str, data: serde_json::Value) {
+pub(super) fn event(name: &str, data: serde_json::Value) {
     let Some(path) = event_path() else {
         return;
     };
