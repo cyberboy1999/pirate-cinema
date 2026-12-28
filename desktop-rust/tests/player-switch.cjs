@@ -7,7 +7,7 @@ let script = source.split('let script = format!(')[2].split('r#"')[1].split('"#,
 for (const [key, value] of Object.entries({
   selector: '"torrent-2"', episodes: '[]', torrent_hash: '"torrent"',
   current_file_id: '2', next_episode_id: '3', hls_js: '', artplayer_js: '',
-  player_state_js: '', audio_preference: 'null', auto_next: 'true', playback_diagnostics:'false', linux_fullscreen: 'false',
+  player_state_js: '', audio_preference: 'null', auto_next: 'true', test_backward_seek:'false', playback_diagnostics:'false', linux_fullscreen: 'false',
 })) script = script.replaceAll(`{${key}}`, value);
 script = script.replaceAll('{{', '{').replaceAll('}}', '}');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;

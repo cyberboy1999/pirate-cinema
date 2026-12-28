@@ -993,7 +993,10 @@ fn App() -> Element {
             auto_next = auto_next,
             linux_fullscreen = cfg!(target_os = "linux"),
             playback_diagnostics = cfg!(target_os = "linux")
+                && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some(),
+            test_backward_seek = cfg!(target_os = "linux")
                 && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some()
+                && std::env::var("PIRATE_CINEMA_TEST_BACKWARD_SEEK").as_deref() == Ok("1")
         );
         let player_window = desktop.clone();
         spawn(async move {
