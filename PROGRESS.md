@@ -46,3 +46,9 @@
 
 - Rebuilt both packages at `10a3bf0` and verified their SHA-256. The updated 600-card Wayland package runs measured 23 ms AppImage and 27–28 ms Flatpak frame p95. Flatpak UI timer p95 was 23 ms across its three runs.
 - The rebuilt packages passed the owned Xvfb playback/seek/close case and the new Flatpak passed the historical-source upgrade under Debian 12 userspace. All 96 Rust tests and strict Clippy passed.
+
+## Final package matrix checkpoint
+
+- All 24 rebuilt-package frame samples passed at 50 and 600 cards across Wayland and XWayland. Native 600-card medians were 24 ms AppImage and 28 ms Flatpak. The latter remains at 23 ms UI timer p95 against the 20 ms target.
+- Release-build comparisons confirm startup increases of 68.4/73.4 ms for AppImage/Flatpak. AppImage peak RSS grew 182.6 MiB and PSS grew 129.1 MiB. Flatpak peak RSS grew 63.7 MiB and remained within its relative margin. AppImage upgrade-copy SQLite rows matched.
+- Linux and the overall release are **NOT READY**. Local artifacts and previous bundles are preserved. Normal chooser, native resource/timer criteria and Windows remain open as documented.

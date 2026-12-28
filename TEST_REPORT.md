@@ -211,3 +211,37 @@ With 600 cards under native Wayland and GTK backend selection left to the sessio
 Both updated packages played the owned 18-second fixture under Xvfb, sought to about 14 seconds and saved 14/18 after normal window close. The upgraded Flatpak opened and rendered under Debian 12 userspace after installation over the QA-only 1.0.1 package. SQLite data-only dumps matched and integrity check passed. Locked offline formatting, strict Clippy and all 96 non-ignored Rust tests passed. Desktop and AppStream metadata validation passed. Prior FX-Torrent peak evidence remains 1441 MiB. No buffer code changed.
 
 **Linux NOT READY.** The rebuilt packages pass the measured frame threshold. Linux still has open resource, Flatpak timer and ordinary chooser checks. Windows/NSIS also remains open for the overall release.
+
+## Release-build resource comparison
+
+Three fresh runs per package and version used the same 600-card profile, 1440 × 900 logical window and native Wayland backend on CachyOS. Runs were grouped by package revision. The comparison used the existing pre-fix release artifacts and the rebuilt release artifacts. Peak RSS and PSS aggregate the sampled process tree. PSS apportions shared pages and complements the existing RSS criterion.
+
+| Package revision | Frame p95, ms | UI timer p95, ms | First frames, ms | Peak RSS, MiB | Peak PSS, MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AppImage before | 70 | 24 | 582.3 | 712.8 | 460.2 |
+| AppImage fixed | 24 | 17 | 650.7 | 895.4 | 589.3 |
+| Flatpak before | 73 | 26 | 731.1 | 727.7 | 530.9 |
+| Flatpak fixed | 28 | 23 | 804.5 | 791.4 | 546.3 |
+
+The native first-frame medians increased by 68.4 ms (11.75%) for AppImage and by 73.4 ms (10.04%) for Flatpak. Both medians remained below one second and both exceeded the existing 10% relative margin. AppImage peak RSS increased 182.6 MiB (25.62%), and PSS increased 129.1 MiB. The WebKit web process alone grew from 260.0 to 348.2 MiB peak PSS. Flatpak peak RSS increased 63.7 MiB (8.75%) and PSS increased 15.4 MiB. AppImage library preparation stayed near 22–23 ms. The AppImage delay was measured after Rust startup and before the first WebView frames. The data do not establish which WebKit initialization step adds that time.
+
+The measurements support a renderer resource trade-off on this stack. The PSS results distinguish shared-page accounting from the actual change in AppImage memory, while the timed runs cannot establish a leak. The Flatpak timer remains above the 20 ms target with 600 cards. No additional application-side optimization has demonstrated an improvement on these margins without sacrificing the measured scroll behavior.
+
+The rebuilt AppImage also opened a copy of the historical 1.0.1 profile, emitted first frames after 593.6 ms and preserved the SQLite data-only dump byte-for-byte. Integrity check returned `ok`.
+
+The release measurements and scratch sampler are in `wayland-fixed-builds/package-matrix`.
+
+## Final Linux package matrix
+
+Three scroll runs per cell used the rebuilt packages. Values are medians of the per-run p95. The frame limit is 35 ms and the UI timer target is 20 ms.
+
+| Backend and catalog | AppImage frame / timer, ms | Flatpak frame / timer, ms |
+| --- | ---: | ---: |
+| Wayland, 50 cards | 18 / 3 | 18 / 4 |
+| Wayland, 600 cards | 24 / 17 | 28 / 23 |
+| XWayland, 50 cards | 20 / 18 | 21 / 17 |
+| XWayland, 600 cards | 22 / 17 | 23 / 19 |
+
+All 24 rebuilt-package frame measurements passed. One AppImage XWayland 50-card run recorded a UI timer p95 of 21 ms, with a median of 18 ms. The native Flatpak 600-card timer p95 measured 22–23 ms in the release comparison and 23 ms across the separate default-backend series.
+
+**Linux NOT READY.** Frame pacing passes the tested gate. The native startup margins, AppImage peak RSS margin, Flatpak native 600-card timer and normal desktop chooser import remain open. The isolated chooser encountered a Documents Portal mount restriction. To verify the ordinary chooser, use the manual sequence above with the QA helper pinned to the rebuilt Flatpak commit. **Overall release NOT READY.** Windows/NSIS also requires an actual Windows run.

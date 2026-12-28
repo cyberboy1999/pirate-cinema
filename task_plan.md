@@ -47,3 +47,9 @@
 - P5: Keep the old packages and hashes available while verifying new artifacts separately. **NOT READY**.
 
 - Rebuilt AppImage and Flatpak are available in `wayland-fixed-builds/candidate`. Frame p95 passes in both at 600 cards. Flatpak's UI timer remains above target, and native resource margins still require release-build comparison.
+
+## Final package matrix checkpoint
+
+- P2: All rebuilt Wayland and XWayland frame cases passed. Native startup, AppImage peak RSS and the 600-card native Flatpak timer remain outside the established margins.
+- P4: Both package upgrade-copy, owned playback, seek and normal close checks are recorded, including Flatpak upgrade on Debian 12 userspace. Run the documented normal-session chooser and Windows scenarios when available.
+- P5: New SHA-256, build provenance, package results and bilingual notes are in the local candidate directory. Linux and the overall release are **NOT READY**.
