@@ -88,3 +88,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 4. Check the rebuilt AppImage under real WSLg Wayland and XWayland. Native CachyOS and Flatpak GNOME 50 remain distinct acceptance checks.
 
 - WSLg startup for the rebuilt AppImage is complete on both backends. Remaining Linux acceptance starts at real playback: trace whether the owned-torrent bridge serves HTTP 206 and a playable manifest in the isolated WebKit session before retrying seek/restart. Confirm GNOME Platform 50 and physical CachyOS separately. Windows Sandbox profile preservation, native ArtPlayer, 50/600 measurements and File I/O trace remain open.
+
+- Next Linux GUI diagnostic: on the exact packaged figure, capture the in-app player DOM, WebKit network events for the local HLS URL and media/HLS.js errors immediately after the Play action. Compare with verified CLI Range/HLS, before any full seek/restart retry. GPU warnings alone do not account for the timeout. Windows, full Linux playback, CachyOS and Flatpak gates remain open.

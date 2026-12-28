@@ -79,3 +79,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Ubuntu WSL native tests, Clippy, release build and local AppImage packaging completed for integrated RuTor source. AppImage launched in isolated Xvfb; physical WSLg remained deferred while the desktop was locked. Windows dual-session large Range and both FFmpeg preflights passed.
 
 - Rebuilt Linux AppImage 62622a2 verified on WSLg Wayland and XWayland. Existing WebKit playback harness connected through locally installed Node.js and opened the owned fixture in isolated Xvfb; it reached its 100-second deadline before media metadata was observed.
+
+- Confirmed the live loopback FX Range to FFmpeg/HLS pipeline and base WebKit codecs for the same synthetic source. No source changes and no rebuild of packaged artifacts. Temporary Rust example source and harnesses are kept outside the release checkout under ../.
