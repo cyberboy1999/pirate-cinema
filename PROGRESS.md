@@ -104,3 +104,5 @@ Standalone WebKitGTK control built and started playback on native Wayland and re
 Standalone XWayland direct MP4 capture passed frame ordering across its planned rewind. Native Wayland compositor capture is the remaining control comparison.
 
 Native Wayland standalone Spectacle capture reproduced nine post-seek stale-frame candidates. Direct MP4 controls rule out an application-player dependency. See TEST_REPORT.md.
+
+Built and verified Flatpak 8cc18e2. XWayland compatibility mode reached playback and showed forward frame order in its measured window capture. Native no-DMA-BUF started and sought but compositor output remains unverified. Linux remains NOT READY.

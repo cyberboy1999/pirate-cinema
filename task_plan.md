@@ -112,3 +112,7 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 
 - [x] Record the standalone native Wayland window and compare with XWayland. Native Wayland regressed after the scheduled seek.
 - [ ] Qualify the explicit per-app XWayland fallback for release acceptance, including actual frame order and usability.
+
+- [x] Build Flatpak 8cc18e2 and verify both compatibility flags reach WebKit and play the owned fixture.
+- [x] Verify actual XWayland frame order for the 8cc18e2 candidate.
+- [ ] Verify sustained playback and full acceptance on an updated compatibility candidate.
