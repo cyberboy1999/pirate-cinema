@@ -65,3 +65,7 @@
 - Rechecked the rebuilt package hashes, build provenance, installed QA Flatpak commit and existing import fixture. **Linux NOT READY** pending one ordinary chooser import and restart. **Overall NOT READY** also pending Windows/NSIS.
 
 - The normal desktop chooser import and restart passed with the corrected QA launcher. Read-only verification confirmed Owned QA fixture, 6/18-second playback, matching parsed settings, and an empty original playback history. **Linux READY on the tested CachyOS candidate. Overall NOT READY pending Windows/NSIS.**
+
+## Windows integration checkpoint
+
+Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried over the two local RuTor changes from the 21635d0 worktree: release the search UI before background metadata and buffer compressed index reads. Both are shared code and require a Linux regression run for unified artifacts. Seven JS controller files passed. Windows Rust build and packaged acceptance are pending. Exported Linux artifacts retain their verified 10a3bf0 provenance. Overall NOT READY.

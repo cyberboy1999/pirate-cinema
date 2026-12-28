@@ -148,7 +148,8 @@ fn search_index(reader: impl Read, words: &[String]) -> Result<Vec<SearchResult>
         }
     }
     // Stream decompression/deserialization: never load the entire catalogue into RAM.
-    let decoder = flate2::read::DeflateDecoder::new(reader).take(512 * 1024 * 1024);
+    let decoder = flate2::bufread::DeflateDecoder::new(std::io::BufReader::new(reader))
+        .take(512 * 1024 * 1024);
     let mut json = serde_json::Deserializer::from_reader(std::io::BufReader::new(decoder));
     let result = (&mut json)
         .deserialize_seq(Matches(words))

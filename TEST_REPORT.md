@@ -286,3 +286,7 @@ The existing helper now exports the three QA XDG paths from inside the sandbox b
 On 28 December 2026 the owner completed the normal chooser sequence with the corrected isolated QA launcher. The helper succeeded after the restart. A separate read-only verification found **Owned QA fixture** in the imported catalog, SQLite integrity `ok`, and the saved playback row at 6/18 seconds. The imported profile also contained its runtime cache directory after launch. The original QA profile had no playback rows. The settings files differ in JSON serialization, and their parsed values are identical. The helper now compares the serialized files quietly before checking parsed equality.
 
 **Linux READY for the tested CachyOS 1.0.2 candidate.** The owner-approved resource and timer exception applies to this candidate. **Overall release NOT READY** pending the actual Windows/NSIS regression. No publication was performed.
+
+## Windows integration checkpoint
+
+Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried over the two local RuTor changes from the 21635d0 worktree: release the search UI before background metadata and buffer compressed index reads. Both are shared code and require a Linux regression run for unified artifacts. Seven JS controller files passed. Windows Rust build and packaged acceptance are pending. Exported Linux artifacts retain their verified 10a3bf0 provenance. Overall NOT READY.

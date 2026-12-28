@@ -67,3 +67,7 @@
 - P5: SHA-256 and build provenance were checked. Linux and the overall release are **NOT READY**.
 
 - The normal Linux chooser import and restart passed. **Linux READY for the tested CachyOS 1.0.2 candidate under the owner-approved exception. Overall NOT READY pending Windows/NSIS.**
+
+## Windows integration checkpoint
+
+Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried over the two local RuTor changes from the 21635d0 worktree: release the search UI before background metadata and buffer compressed index reads. Both are shared code and require a Linux regression run for unified artifacts. Seven JS controller files passed. Windows Rust build and packaged acceptance are pending. Exported Linux artifacts retain their verified 10a3bf0 provenance. Overall NOT READY.

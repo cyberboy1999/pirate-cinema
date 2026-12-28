@@ -2247,6 +2247,8 @@ fn start_search(
                 server.write().error = error.to_string();
             }
         }
+        busy.set(false);
+
         let lookup =
             tokio::task::spawn_blocking(move || match metadata::lookup(&metadata_query, false) {
                 Ok(Some(item)) => Ok(Some(item)),
@@ -2270,7 +2272,6 @@ fn start_search(
                 poster.set(jpeg_data_uri(&bytes));
             }
         }
-        busy.set(false);
     });
 }
 
