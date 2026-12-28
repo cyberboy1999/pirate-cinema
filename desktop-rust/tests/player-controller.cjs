@@ -10,7 +10,7 @@ assert.match(source, /remote_window\.set_fullscreen\(status\.fullscreen\)/);
 let script = source.split('let script = format!(')[2].split('r#"')[1].split('"#,')[0];
 for (const [key, value] of Object.entries({
   selector:'"torrent-1"', episodes:JSON.stringify([1,2,3].map(id => ({id,name:`S01E0${id}.mkv`}))),
-  torrent_hash:'"torrent"',current_file_id:'1',next_episode_id:'2',audio_preference:'null',auto_next:'true',test_pixel_order:'false', test_fullscreen:'false', test_backward_seek:'false', playback_diagnostics:'true', linux_fullscreen:'true',
+  torrent_hash:'"torrent"',current_file_id:'1',next_episode_id:'2',audio_preference:'null',auto_next:'true',test_seek_series:'false', test_pixel_order:'false', test_fullscreen:'false', test_backward_seek:'false', playback_diagnostics:'true', linux_fullscreen:'true',
   hls_js:'',artplayer_js:'',player_state_js:'',
 })) script=script.replaceAll(`{${key}}`,value);
 script=script.replaceAll('{{','{').replaceAll('}}','}');

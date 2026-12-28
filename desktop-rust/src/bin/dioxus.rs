@@ -837,11 +837,17 @@ fn App() -> Element {
                 }};
                 pixelCallback = pixelVideo.requestVideoFrameCallback(sampleFrame);
             }}
-            let testSeekDone = false;
+            const seekSchedule = {test_seek_series} ? [60, 120, 180, 240] : [30];
+            let seekIndex = 0;
+            let testPlaybackStartedAt = null;
             if ({test_backward_seek}) {{
                 art.on('video:timeupdate', () => {{
-                    if (testSeekDone || window.__pirateCinemaArt !== art || art.currentTime < 30) return;
-                    testSeekDone = true;
+                    if (window.__pirateCinemaArt !== art || pixelVideo.paused || seekIndex >= seekSchedule.length) return;
+                    testPlaybackStartedAt ??= performance.now();
+                    const progress = {test_seek_series}
+                        ? (performance.now() - testPlaybackStartedAt) / 1000 : art.currentTime;
+                    if (progress < seekSchedule[seekIndex] || art.currentTime < 20) return;
+                    seekIndex++;
                     samplePlayback('before_test_seek');
                     art.currentTime -= 20;
                     if ({test_fullscreen}) {{
@@ -1102,6 +1108,8 @@ fn App() -> Element {
                 && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some()
                 && std::env::var("PIRATE_CINEMA_TEST_BACKWARD_SEEK").as_deref() == Ok("1"),
             test_fullscreen = std::env::var("PIRATE_CINEMA_TEST_FULLSCREEN").as_deref() == Ok("1"),
+            test_seek_series =
+                std::env::var("PIRATE_CINEMA_TEST_SEEK_SERIES").as_deref() == Ok("1"),
             test_pixel_order = cfg!(target_os = "linux")
                 && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some()
                 && std::env::var("PIRATE_CINEMA_TEST_PIXEL_ORDER").as_deref() == Ok("1")
