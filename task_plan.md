@@ -71,3 +71,5 @@
 ## Windows integration checkpoint
 
 Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried over the two local RuTor changes from the 21635d0 worktree: release the search UI before background metadata and buffer compressed index reads. Both are shared code and require a Linux regression run for unified artifacts. Seven JS controller files passed. Windows Rust build and packaged acceptance are pending. Exported Linux artifacts retain their verified 10a3bf0 provenance. Overall NOT READY.
+
+- Resume at the active Rust logs ../rc-102-test.log and ../rc-102-build.log. If interrupted, set CARGO_TARGET_DIR to the sibling rc-102-target, run cargo test --locked --offline --manifest-path desktop-rust/Cargo.toml, then cargo build --locked --offline --release --manifest-path desktop-rust/Cargo.toml --bin pirate-cinema. Package using release.yml with the verified 1.0.1 stage dependencies and the new executable. Run NSIS only inside Windows Sandbox because /D changes the path but installer registration and magnet association use shared registry keys. WindowsSandbox.exe is present. Use a synthetic playback profile in the guest.
