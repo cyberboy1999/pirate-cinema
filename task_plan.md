@@ -39,3 +39,11 @@
 - P2: The local WebView loading, embedding, timing transport and static index controls are complete. Native scroll acceptance remains open pending isolation within the Dioxus WebView setup or bootstrap.
 - P4: The documented portal import and Windows regression still need an owner desktop and Windows environment, respectively.
 - P5: Keep the verified candidate bundles and local documentation checkpoint. **NOT READY**.
+
+## Native Wayland fix checkpoint
+
+- P2: The 35 ms native scroll gate passes with Linux-only actual-backend selection in `10a3bf0`. XWayland timing is stable. Native first-frame and summed-RSS regressions are recorded and remain open.
+- P4: Build and verify the adjusted packages, and retain prior package evidence in context. The ordinary chooser and Windows runs remain outstanding.
+- P5: Keep the old packages and hashes available while verifying new artifacts separately. **NOT READY**.
+
+- Rebuilt AppImage and Flatpak are available in `wayland-fixed-builds/candidate`. Frame p95 passes in both at 600 cards. Flatpak's UI timer remains above target, and native resource margins still require release-build comparison.

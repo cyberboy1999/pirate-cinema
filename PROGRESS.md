@@ -37,3 +37,12 @@
 
 - Plain GTK, Wry with either loading path, and Wry in a Tao window stayed at 17–18 ms p95 on the synthetic 50-card catalog. The minimal Dioxus app still reached 68–70 ms after changing the timing transport and 68 ms with a statically parsed index.
 - Native Wayland remains above the 35 ms gate. The probes and raw records are preserved, and application and package sources stay at the verified candidate version. **NOT READY** remains the release decision.
+
+## Native Wayland fix checkpoint
+
+- Found Dioxus's Linux renderer fallback after GTK initialization. The minimal Dioxus index with its full bridge improved from 68 to 18 ms after opting out.
+- Code commit `10a3bf0` scopes the opt-out to the actual Tao Wayland backend after an overbroad prototype failed to render on XWayland. Three final pairs reached 18/23 ms native p95 at 50/600 cards and retained 22 ms p95 on XWayland.
+- Native first frame and summed RSS increased past the 10% reference margin. New packages and source checks are running separately from the preserved candidates. **NOT READY** pending release acceptance and the remaining manual tests.
+
+- Rebuilt both packages at `10a3bf0` and verified their SHA-256. The updated 600-card Wayland package runs measured 23 ms AppImage and 27–28 ms Flatpak frame p95. Flatpak UI timer p95 was 23 ms across its three runs.
+- The rebuilt packages passed the owned Xvfb playback/seek/close case and the new Flatpak passed the historical-source upgrade under Debian 12 userspace. All 96 Rust tests and strict Clippy passed.

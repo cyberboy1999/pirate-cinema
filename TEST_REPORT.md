@@ -178,3 +178,36 @@ The original HTML and custom-scheme comparisons establish that Wry, Tao and cust
 The probe sources, launcher scripts and per-run results are under `runs/wayland-size-matrix/embed` in the Btrfs workspace. `probe.rs` tests plain GTK, Wry and Tao without the Dioxus runtime. `../dioxus-reporting.rs` and `../dioxus-index.rs` reproduce the slow Dioxus cases without the application. Each result directory contains timing JSONL, process metrics and the console log. The probes use synthetic posters and an isolated profile.
 
 **NOT READY.** No safe application setting met the native Wayland criterion. The existing per-launch XWayland option remains available. The normal portal import and Windows checks remain manual.
+
+## Native Wayland renderer selection
+
+Source review found that Dioxus 0.7.10's default Linux fallback runs after Tao initializes GTK. In a Wayland session with DRI, it sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` and then writes `GDK_BACKEND=x11`. The latter write does not change the already-created GTK display. This explains how the application could be running on native Wayland while using the fallback renderer. The previously matched standalone Wry/Tao control did not run that Dioxus initialization.
+
+In the minimal Dioxus custom index, a single configuration opt-out changed scroll frame p95 from 68 to 18 ms, with the same Dioxus interpreter, edit bridge and title measurement still running. This isolates the fallback setting with the real Dioxus bridge. An initial app variant scoped the opt-out to the Wayland session environment. That was too broad for an explicit XWayland launch in the same session. WebKitGTK reported GBM allocation errors and emitted no first-frame event in that XWayland trial. The trial is preserved and excluded from the final comparison.
+
+Code checkpoint `10a3bf0` uses the actual GTK backend from Tao's existing Linux event loop. It opts out of the Dioxus fallback only when Tao has selected native Wayland and retains Dioxus behavior when Tao selects X11. No environment override, global setting, application data, WebKit sandbox setting or non-Linux behavior was changed by the application.
+
+Three alternating pairs per case used locked offline desktop debug builds, fresh isolated XDG state, the same catalog, window dimensions and compositor settings, with WebKitGTK 2.54.6 on CachyOS. Each entry below is the median across the three runs. Peak RSS is summed across the process tree and can count shared pages more than once.
+
+| Scenario | Scroll frame p95, ms | UI timer p95, ms | First frames, ms | Peak RSS, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Wayland 50, before | 69 | 20 | 606.5 | 710.5 |
+| Wayland 50, fixed | 18 | 4 | 745.4 | 837.4 |
+| Wayland 600, before | 71 | 24 | 616.2 | 723.2 |
+| Wayland 600, fixed | 23 | 16 | 727.2 | 915.8 |
+| XWayland 600, before | 22 | 16 | 391.2 | 551.1 |
+| XWayland 600, fixed | 22 | 16 | 387.6 | 546.9 |
+
+All fixed native runs met the 35 ms frame threshold. Raw fixed values were 18/18/18 ms at 50 cards and 22/24/23 ms at 600. Fixed XWayland was 23/22/22 ms versus 22/22/22 ms before. Native first frames took 111–139 ms longer and the summed RSS estimate increased by 127–193 MiB. Both measurements exceed the 10% reference margin on native Wayland. The two native resource deltas are open acceptance items. XWayland remained within its startup and RSS margins. The raw records and launch scripts are under `runs/wayland-size-matrix/embed/dma-config`.
+
+**NOT READY.** The source-level scrolling gate now passes on the tested CachyOS stack. The resource margins, packaged verification of this change, the ordinary portal import and Windows/NSIS checks remain release items. Older package results in this report apply to the preserved pre-fix candidates.
+
+## Rebuilt 1.0.2 packages
+
+Both AppImage and Flatpak were rebuilt from `10a3bf0`. The AppImage references GLIBC 2.39. The Flatpak is OSTree commit `8137df38ce99c4218486433383f5338176e102895d78b402ce9629903217565d`. The new artifacts, checksums and build information are in `wayland-fixed-builds/candidate`. The old artifacts remain in `release-candidate`.
+
+With 600 cards under native Wayland and GTK backend selection left to the session, the AppImage measured frame p95 23 ms and timer p95 16 ms. Flatpak frame p95 was 27, 27 and 28 ms, with timer p95 23 ms on all three runs. This meets the 35 ms frame threshold and leaves the Flatpak above the 20 ms timer target.
+
+Both updated packages played the owned 18-second fixture under Xvfb, sought to about 14 seconds and saved 14/18 after normal window close. The upgraded Flatpak opened and rendered under Debian 12 userspace after installation over the QA-only 1.0.1 package. SQLite data-only dumps matched and integrity check passed. Locked offline formatting, strict Clippy and all 96 non-ignored Rust tests passed. Desktop and AppStream metadata validation passed. Prior FX-Torrent peak evidence remains 1441 MiB. No buffer code changed.
+
+**Linux NOT READY.** The rebuilt packages pass the measured frame threshold. Linux still has open resource, Flatpak timer and ordinary chooser checks. Windows/NSIS also remains open for the overall release.
