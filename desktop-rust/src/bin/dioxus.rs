@@ -214,13 +214,56 @@ fn main() {
         // Dioxus 0.7.10's fallback disables WebKitGTK's DMA-BUF renderer.
         // Keep that fallback for X11, including an explicit XWayland launch.
         let use_fallback = !event_loop.is_wayland();
-        config
+        let config = config
             .with_event_loop(event_loop)
-            .with_disable_dma_buf_on_wayland(use_fallback)
+            .with_disable_dma_buf_on_wayland(use_fallback);
+        if use_fallback {
+            config
+        } else {
+            config.with_on_window(|window, _| compact_wayland_header(&window))
+        }
     };
     dioxus::LaunchBuilder::desktop()
         .with_cfg(config)
         .launch(App);
+}
+
+#[cfg(target_os = "linux")]
+fn compact_wayland_header(window: &dioxus::desktop::tao::window::Window) {
+    use dioxus::desktop::tao::platform::unix::WindowExtUnix;
+    use gtk::prelude::*;
+
+    let Some(header) = window
+        .gtk_window()
+        .titlebar()
+        .and_then(|titlebar| titlebar.downcast::<gtk::Bin>().ok())
+        .and_then(|container| container.child())
+        .and_then(|child| child.downcast::<gtk::HeaderBar>().ok())
+    else {
+        return;
+    };
+    let provider = gtk::CssProvider::new();
+    if provider
+        .load_from_data(b"headerbar { padding-top: 0; padding-bottom: 0; }")
+        .is_err()
+    {
+        return;
+    }
+    header
+        .style_context()
+        .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    if std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some() {
+        let last_height = std::cell::Cell::new(0);
+        header.connect_size_allocate(move |widget, allocation| {
+            let height = allocation.height();
+            if height > 0 && last_height.replace(height) != height {
+                linux_diagnostics::event(
+                    "wayland_header_allocation",
+                    serde_json::json!({"height": height, "scale": widget.scale_factor()}),
+                );
+            }
+        });
+    }
 }
 
 #[component]
