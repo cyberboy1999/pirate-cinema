@@ -98,3 +98,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - The consented Spectacle capture of the native Wayland QA window confirms visible backward frames before any programmed seek. Source timecodes 06.840 → 06.280 and 07.120 → 06.560 regressed in adjacent recorded frames while WebKit timing remained forward. The isolated renderer comparison still needs an identifiable capture of the test window.
 
 KDE window recordings on 2026-12-29 reproduced stale frames with the default native Wayland renderer. A process-local DMA-BUF-disabled comparator did not show that frame-order signature in its short capture. See TEST_REPORT.md. Linux status remains NOT READY.
+
+Standalone WebKitGTK control built and started playback on native Wayland and real XWayland with matching WebKitGTK 2.54.4. The remaining comparison requires authorized capture of the control window. Linux remains NOT READY.

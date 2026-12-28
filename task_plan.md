@@ -107,3 +107,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Compare the confirmed native Wayland KWin window capture with a matched capture under a process-local fallback renderer. The exact synchronization fault and mitigation remain unverified. Keep NOT READY.
 
 - [ ] Verify a durable native Wayland playback repair. KDE window captures confirm the frame-order regression and suggest a process-local renderer workaround. See TEST_REPORT.md.
+
+- [ ] Compare actual compositor frames from the prepared standalone control on both backends. Its runtime and startup are verified. See TEST_REPORT.md.
