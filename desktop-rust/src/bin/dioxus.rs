@@ -760,6 +760,15 @@ fn App() -> Element {
                     testSeekDone = true;
                     samplePlayback('before_test_seek');
                     art.currentTime -= 20;
+                    if ({test_fullscreen}) {{
+                        setTimeout(() => {{
+                            if (window.__pirateCinemaArt === art) art.fullscreenWeb = true;
+                        }}, 3000);
+                        setTimeout(() => {{
+                            if (window.__pirateCinemaArt === art) art.fullscreenWeb = false;
+                        }}, 6000);
+                    }}
+
                 }});
             }}
             document.addEventListener('visibilitychange', onVisibility);
@@ -1005,7 +1014,8 @@ fn App() -> Element {
                 && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some(),
             test_backward_seek = cfg!(target_os = "linux")
                 && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some()
-                && std::env::var("PIRATE_CINEMA_TEST_BACKWARD_SEEK").as_deref() == Ok("1")
+                && std::env::var("PIRATE_CINEMA_TEST_BACKWARD_SEEK").as_deref() == Ok("1"),
+            test_fullscreen = std::env::var("PIRATE_CINEMA_TEST_FULLSCREEN").as_deref() == Ok("1")
         );
         let player_window = desktop.clone();
         spawn(async move {
@@ -1078,11 +1088,15 @@ fn App() -> Element {
                     continue;
                 }
                 if value.get("kind").and_then(|item| item.as_str()) == Some("fullscreen") {
-                    player_window.set_fullscreen(
-                        value
-                            .get("active")
-                            .and_then(|item| item.as_bool())
-                            .unwrap_or(false),
+                    let active = value
+                        .get("active")
+                        .and_then(|item| item.as_bool())
+                        .unwrap_or(false);
+                    player_window.set_fullscreen(active);
+                    #[cfg(target_os = "linux")]
+                    linux_diagnostics::event(
+                        "fullscreen_request",
+                        serde_json::json!({"active": active}),
                     );
                     continue;
                 }

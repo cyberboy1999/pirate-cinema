@@ -114,6 +114,13 @@ pub(crate) struct PlaybackSource {
     _playback: crate::fx_stream::Playback,
 }
 
+fn fx_error(error: anyhow::Error, stage: &str) -> String {
+    if error.is::<tokio::time::error::Elapsed>() {
+        return format!("FX-Torrent: истекло время ожидания ({stage}). Проверьте соединение и повторите попытку.");
+    }
+    format!("fx-torrent: {error:#}")
+}
+
 fn fx_metadata(hash: &str, magnet: Option<&str>) -> Result<crate::fx_catalog::Metadata, String> {
     use crate::fx_catalog::{self, Metadata};
     let db = catalog()?;
@@ -126,7 +133,7 @@ fn fx_metadata(hash: &str, magnet: Option<&str>) -> Result<crate::fx_catalog::Me
         .block_on(crate::fx_stream::resolve_magnet(
             magnet.unwrap_or(&fallback),
         ))
-        .map_err(|error| format!("fx-torrent: {error:#}"))?;
+        .map_err(|error| fx_error(error, "получение метаданных"))?;
     let metadata = Metadata::parse(bytes).map_err(|error| error.to_string())?;
     if metadata.hash != hash {
         return Err("fx-torrent: хэш метаданных не совпадает с magnet".into());
@@ -139,7 +146,7 @@ pub(crate) fn open_playback(hash: &str, file: &VideoFile) -> Result<PlaybackSour
     let metadata = fx_metadata(hash, None)?;
     let playback = runtime()?
         .block_on(metadata.playback(file))
-        .map_err(|error| format!("fx-torrent: {error:#}"))?;
+        .map_err(|error| fx_error(error, "подготовка воспроизведения"))?;
     Ok(PlaybackSource {
         url: playback.url.clone(),
         _playback: playback,
@@ -802,6 +809,22 @@ pub fn buffer_status() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fx_timeout_names_the_failed_stage() {
+        let elapsed = super::runtime().unwrap().block_on(async {
+            tokio::time::timeout(std::time::Duration::ZERO, std::future::pending::<()>())
+                .await
+                .unwrap_err()
+        });
+        let message = super::fx_error(elapsed.into(), "получение метаданных");
+        assert!(message.contains("получение метаданных"));
+        assert!(message.contains("истекло время ожидания"));
+        assert_eq!(
+            super::fx_error(anyhow::anyhow!("invalid metadata"), "получение метаданных"),
+            "fx-torrent: invalid metadata"
+        );
+    }
+
     #[cfg(feature = "desktop")]
     #[test]
     fn explicit_video_copy_keeps_incomplete_and_duplicate_outputs_off_the_destination() {
