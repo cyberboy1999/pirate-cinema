@@ -333,6 +333,39 @@ pub fn search_all_sources(
     selected_source: &str,
     query: &str,
 ) -> Result<Vec<SearchResult>, String> {
+    let mut titles = vec![query.trim().to_owned()];
+    let movie = crate::metadata::lookup(query, false)
+        .ok()
+        .flatten()
+        .or_else(|| crate::metadata::lookup(query, true).ok().flatten());
+    if let Some(movie) = movie {
+        titles.extend(alternate_search_titles(
+            query,
+            [&movie.title, &movie.original_title],
+        ));
+    }
+    search_source_titles(selected_source, query, &titles)
+}
+
+pub fn alternate_search_titles(query: &str, candidates: [&str; 2]) -> Vec<String> {
+    let mut titles: Vec<String> = Vec::new();
+    for title in candidates.map(str::trim) {
+        if !title.is_empty()
+            && !query.trim().eq_ignore_ascii_case(title)
+            && !titles.iter().any(|other| other.eq_ignore_ascii_case(title))
+        {
+            titles.push(title.to_owned());
+        }
+    }
+    titles
+}
+
+/// Search the selected source using already resolved titles, without a metadata lookup.
+pub fn search_source_titles(
+    selected_source: &str,
+    original_query: &str,
+    titles: &[String],
+) -> Result<Vec<SearchResult>, String> {
     let root = profile_dir()?;
     let path = root.join("settings.json");
     let source = if selected_source.is_empty() {
@@ -341,22 +374,10 @@ pub fn search_all_sources(
         selected_source.to_owned()
     };
     let preferences = crate::settings::load_preferences(&path)?;
-    let mut queries = vec![query.trim().to_owned()];
-    let movie = crate::metadata::lookup(query, false)
-        .ok()
-        .flatten()
-        .or_else(|| crate::metadata::lookup(query, true).ok().flatten());
-    if let Some(movie) = movie {
-        for title in [movie.title, movie.original_title] {
-            if !title.trim().is_empty() && !queries.iter().any(|q| q.eq_ignore_ascii_case(&title)) {
-                queries.push(title);
-            }
-        }
-    }
     let mut found = Vec::new();
     let mut errors = Vec::new();
     let mut succeeded = false;
-    for query in queries.iter().take(3) {
+    for query in titles.iter().take(3) {
         let response = match source.as_str() {
             "torrents_csv" => search_torrents_csv(query),
             "torznab" => search_torznab(
@@ -377,7 +398,7 @@ pub fn search_all_sources(
     if !succeeded {
         return Err(errors.join("; "));
     }
-    let wanted_year = crate::catalog::clean_title(query).1;
+    let wanted_year = crate::catalog::clean_title(original_query).1;
     let mut seen = std::collections::HashSet::new();
     found.retain(|item| {
         let year = crate::catalog::clean_title(&item.title).1;
@@ -809,6 +830,19 @@ pub fn buffer_status() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn search_aliases_skip_the_original_and_duplicate_titles() {
+        assert_eq!(
+            super::alternate_search_titles("  Rutor QA ", ["rutor qa", " Original title "]),
+            ["Original title"],
+        );
+        assert_eq!(
+            super::alternate_search_titles("Different", ["Title", "title"]),
+            ["Title"],
+        );
+        assert!(super::alternate_search_titles("Original", ["", " "]).is_empty());
+    }
+
     #[test]
     fn fx_timeout_names_the_failed_stage() {
         let elapsed = super::runtime().unwrap().block_on(async {

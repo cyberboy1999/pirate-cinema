@@ -116,3 +116,6 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - [x] Build Flatpak 8cc18e2 and verify both compatibility flags reach WebKit and play the owned fixture.
 - [x] Verify actual XWayland frame order for the 8cc18e2 candidate.
 - [ ] Verify sustained playback and full acceptance on an updated compatibility candidate.
+
+- [x] Remove metadata lookup from foreground search and add acknowledgment.
+- [ ] Verify the search and add changes through the packaged desktop UI.

@@ -106,3 +106,5 @@ Standalone XWayland direct MP4 capture passed frame ordering across its planned 
 Native Wayland standalone Spectacle capture reproduced nine post-seek stale-frame candidates. Direct MP4 controls rule out an application-player dependency. See TEST_REPORT.md.
 
 Built and verified Flatpak 8cc18e2. XWayland compatibility mode reached playback and showed forward frame order in its measured window capture. Native no-DMA-BUF started and sought but compositor output remains unverified. Linux remains NOT READY.
+
+The direct RuTor search path is independent of remote metadata. The isolated compressed-index → loopback add regression and desktop binary tests passed.

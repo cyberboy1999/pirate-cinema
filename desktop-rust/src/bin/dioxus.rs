@@ -26,7 +26,7 @@ use app_ui::{
 use base64::Engine;
 use dioxus::prelude::*;
 use pirate_cinema_core::desktop_engine::{
-    self, add_magnet, default_data_dir, read_library, remove_torrent, search_all_sources,
+    self, add_magnet, default_data_dir, read_library, remove_torrent, search_source_titles,
     torrent_video_files,
 };
 use pirate_cinema_core::history::{
@@ -494,6 +494,7 @@ fn App() -> Element {
     let mut save_status = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut metadata_status = use_signal(String::new);
+    let mut add_already_exists = use_signal(|| None::<bool>);
     let mut pending_duplicate = use_signal(|| None::<(SearchResult, bool)>);
     let mut pending_playback = use_signal(|| None::<PendingPlayback>);
     let mut onboarding = use_signal(|| {
@@ -1420,7 +1421,7 @@ fn App() -> Element {
             if open {
                 open_torrent(existing, endpoint(), page, busy, selected, files, server);
             } else {
-                server.write().error = "Эта раздача уже сохранена в медиатеке".into();
+                add_already_exists.set(Some(true));
             }
         } else if server.read().torrents.iter().any(|torrent| {
             !torrent.hash.eq_ignore_ascii_case(&item.hash)
@@ -1439,6 +1440,7 @@ fn App() -> Element {
                 server,
                 cards,
                 recent,
+                add_already_exists,
             );
         }
     };
@@ -1468,7 +1470,6 @@ fn App() -> Element {
         } else {
             start_search(
                 value,
-                endpoint(),
                 page,
                 busy,
                 results,
@@ -1987,6 +1988,22 @@ fn App() -> Element {
                                 }
                             }
                         }
+                        if let Some(already_exists) = add_already_exists() {
+                            div { class: "app-notice", role: "status",
+                                span {
+                                    if already_exists {
+                                        {language().pick("Эта раздача уже сохранена в медиатеке", "This release is already in your library")}
+                                    } else {
+                                        {language().pick("Раздача добавлена в медиатеку", "Release added to your library")}
+                                    }
+                                }
+                                button {
+                                    class: "button ghost small",
+                                    onclick: move |_| add_already_exists.set(None),
+                                    {language().pick("Закрыть", "Dismiss")}
+                                }
+                            }
+                        }
                         if !server.read().error.is_empty() {
                             div { class: "app-notice error", role: "alert",
                                 span { "{server.read().error}" }
@@ -2021,7 +2038,7 @@ fn App() -> Element {
                                             let item = item.clone();
                                             move |_| {
                                                 pending_duplicate.set(None);
-                                                add_search_result(item.clone(), open, endpoint(), page, busy, selected, files, server, cards, recent);
+                                                add_search_result(item.clone(), open, endpoint(), page, busy, selected, files, server, cards, recent, add_already_exists);
                                             }
                                         },
                                         {language().pick("Добавить", "Add")}
@@ -2366,7 +2383,6 @@ static SEARCH_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 #[allow(clippy::too_many_arguments)]
 fn start_search(
     value: String,
-    endpoint: String,
     mut page: Signal<Page>,
     mut busy: Signal<bool>,
     mut results: Signal<Vec<SearchResult>>,
@@ -2386,29 +2402,30 @@ fn start_search(
     poster.set(String::new());
     spawn(async move {
         let metadata_query = value.clone();
-        let request_endpoint = endpoint.clone();
+        let primary_source = source.clone();
         let result = tokio::task::spawn_blocking(move || {
-            search_all_sources(&request_endpoint, &source, &value)
+            search_source_titles(&primary_source, &value, std::slice::from_ref(&value))
         })
-        .await;
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|result| result);
         if !current() {
             return;
         }
-        match result {
-            Ok(Ok(found)) => {
+        let primary_error = match result {
+            Ok(found) => {
                 results.set(found);
                 server.write().error.clear();
-            }
-            Ok(Err(error)) => {
-                results.set(Vec::new());
-                server.write().error = error;
+                None
             }
             Err(error) => {
                 results.set(Vec::new());
-                server.write().error = error.to_string();
+                server.write().error = error.clone();
+                Some(error)
             }
-        }
+        };
         busy.set(false);
+        let metadata_query_for_aliases = metadata_query.clone();
 
         let lookup =
             tokio::task::spawn_blocking(move || match metadata::lookup(&metadata_query, false) {
@@ -2420,8 +2437,35 @@ fn start_search(
             return;
         }
         if let Ok(Ok(Some(item))) = lookup {
+            let titles = desktop_engine::alternate_search_titles(
+                &metadata_query_for_aliases,
+                [&item.title, &item.original_title],
+            );
             let poster_item = item.clone();
             metadata.set(Some(item));
+            if !titles.is_empty() {
+                let aliases = tokio::task::spawn_blocking(move || {
+                    search_source_titles(&source, &metadata_query_for_aliases, &titles)
+                })
+                .await;
+                if !current() {
+                    return;
+                }
+                if let Ok(Ok(items)) = aliases {
+                    let mut results = results.write();
+                    for item in items {
+                        if !results.iter().any(|saved| saved.hash == item.hash) {
+                            results.push(item);
+                        }
+                    }
+                    if let Some(error) = primary_error {
+                        let mut server = server.write();
+                        if server.error == error {
+                            server.error.clear();
+                        }
+                    }
+                }
+            }
             if let Ok(Ok(bytes)) = tokio::task::spawn_blocking(move || {
                 metadata::movie_poster_jpeg(&poster_item, false)
             })
@@ -2448,7 +2492,9 @@ fn add_search_result(
     mut server: Signal<ServerState>,
     mut cards: Signal<Vec<LibraryCard>>,
     mut recent: Signal<Vec<ContinueItem>>,
+    mut add_already_exists: Signal<Option<bool>>,
 ) {
+    add_already_exists.set(None);
     busy.set(true);
     spawn(async move {
         let title = item.title.clone();
@@ -2462,12 +2508,6 @@ fn add_search_result(
                     title: item.title,
                     hash: added.hash,
                 };
-                let metadata_endpoint = endpoint.clone();
-                let metadata_torrent = torrent.clone();
-                let _ = tokio::task::spawn_blocking(move || {
-                    initialize_added_torrent(&metadata_endpoint, &metadata_torrent)
-                })
-                .await;
                 if !server
                     .read()
                     .torrents
@@ -2478,11 +2518,29 @@ fn add_search_result(
                 }
                 cards.set(load_library_cards(&server.read().torrents).unwrap_or_default());
                 recent.set(load_continue_items(&server.read().torrents).unwrap_or_default());
+                server.write().error.clear();
+                add_already_exists.set(Some(added.already_exists));
                 if open {
-                    open_torrent(torrent, endpoint, page, busy, selected, files, server);
+                    open_torrent(
+                        torrent.clone(),
+                        endpoint.clone(),
+                        page,
+                        busy,
+                        selected,
+                        files,
+                        server,
+                    );
                 } else {
-                    server.write().error = "Раздача добавлена во встроенный движок".into();
-                    refresh_server(endpoint, busy, server, cards, recent);
+                    busy.set(false);
+                }
+                if !added.already_exists {
+                    let enriched = tokio::task::spawn_blocking(move || {
+                        initialize_added_torrent(&endpoint, &torrent)
+                    })
+                    .await;
+                    if matches!(enriched, Ok(Ok(()))) {
+                        cards.set(load_library_cards(&server.read().torrents).unwrap_or_default());
+                    }
                 }
             }
             Ok(Err(error)) => {

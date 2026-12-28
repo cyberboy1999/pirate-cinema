@@ -434,3 +434,9 @@ Built and verified `flatpak-renderer-8cc18e2/Pirate-Cinema-1.0.2-x86_64.flatpak`
 - Formatting, all seven JavaScript test scripts, the five frame-order checker tests, and 103 non-ignored Rust tests passed. The first sandboxed Rust attempt could not bind loopback. The subsequent loopback-capable run passed all six affected tests. The default CLI test confirms no override flags are set without an explicit mode.
 
 The XWayland evidence supports this opt-in compatibility mode for further acceptance. The native Wayland defect remains reproducible with the default graphics path. Duration, fullscreen/Escape, resume, interface performance and the hour-long owner acceptance for the new candidate remain open. **Linux NOT READY.** Windows verification remains separate.
+
+## RuTor search and library add responsiveness
+
+The desktop now publishes the direct source results before looking up external film metadata. The same movie/series lookup supplies the poster and any alternate title searches, with the original year filter, hash deduplication and search-generation guard still in force. Adding a release acknowledges new and already saved items in a separate status notice. Optional library enrichment runs after acknowledgment and no longer holds the add action busy. Backend errors still use the existing error notice.
+
+The alias regression test passed. The updated ignored RuTor integration test passed in 3.51 s in an isolated namespace with loopback only. It exercised the direct search entry point on the compressed test index, local torrent add, duplicate and invalid magnets, SQLite and video-file enumeration. The 19 available desktop binary tests passed. This does not constitute a live RuTor or GUI acceptance test.

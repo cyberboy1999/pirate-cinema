@@ -1567,7 +1567,8 @@ mod tests {
             .is_empty());
 
         let found = tokio::task::spawn_blocking(|| {
-            crate::desktop_engine::search_all_sources("", "rutor", "Rutor QA Loopback")
+            let query = "Rutor QA Loopback";
+            crate::desktop_engine::search_source_titles("rutor", query, &[query.to_owned()])
                 .map_err(anyhow::Error::msg)
         })
         .await??;
