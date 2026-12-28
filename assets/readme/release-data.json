@@ -43,6 +43,7 @@
           "url": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.1/Pirate-Cinema-1.0.1-x86_64.AppImage"
         }
       ],
+      "checksums": "https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.1/SHA256SUMS",
       "date": "2026-12-27",
       "name": "Pirate Cinema 1.0.1",
       "tag": "v1.0.1",

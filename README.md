@@ -9,7 +9,7 @@ Stable builds only · Только стабильные сборки.
 
 [<img src="assets/readme/download/desktop/generated-147a92d8d65ec119.svg" alt="Download Windows · x64 · Installer · EXE · 50.4 MiB · v1.0.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.1/Pirate-Cinema-Setup-1.0.1-win-x64.exe) [<img src="assets/readme/download/desktop/generated-4ef2e8be0b93b539.svg" alt="Download Linux · x64 · Portable · APPIMAGE · 13.5 MiB · v1.0.1" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.1/Pirate-Cinema-1.0.1-x86_64.AppImage) [<img src="assets/readme/download/android/generated-d3e553a1ed91a40d.svg" alt="Download Android · ARM64 + ARMv7 · Application · APK · 37.4 MiB · v0.6.3" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.3/Pirate-Cinema-Android-0.6.3-arm32-arm64.apk)
 
-Desktop: [Releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v1.0.1) · 2026-12-27<br>
+Desktop: [Releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v1.0.1) · 2026-12-27 · [SHA-256](https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.1/SHA256SUMS)<br>
 Android: [Releases](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema-android) · [Changelog](https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.3) · 2026-12-12
 
 [Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)
@@ -24,6 +24,10 @@ Desktop 0.9.1 · Чистый профиль с публичным катало�
 Pirate Cinema — локальное медиаприложение на Rust и Dioxus. Настольная версия ищет раздачи через локальный индекс или Torznab, загружает выбранный файл встроенным FX-Torrent и воспроизводит FFmpeg HLS-поток через ArtPlayer. Медиатека и история каждого файла хранятся локально в SQLite.
 
 Windows-установщик включает FFmpeg и Visual C++ Runtime. TorrServer, MPV и отдельный GStreamer больше не требуются.
+
+Стабильный Desktop доступен на странице [последнего релиза](https://github.com/cyberboy1999/pirate-cinema/releases/latest). Для Windows x64 выберите NSIS-установщик, для Linux x86_64 — AppImage. Сверить файлы можно по опубликованному `SHA256SUMS`.
+
+В локальном кандидате **1.0.2** поиск RuTor разрешает добавление раздач сразу после появления результатов, пока описание и постер ещё загружаются. FX-Torrent использует общий лимит медиабуферов до 1536 МиБ. Linux загружает локальные постеры по мере появления карточек и сохраняет путь WebKitGTK через DMA-BUF на нативном Wayland. Для Linux также подготовлен Flatpak x86_64 с GNOME Platform 50 и порталом импорта резервной копии. [Установка и перенос профиля](packaging/flatpak/README.md).
 
 ## Состав проекта
 
@@ -139,6 +143,10 @@ cargo build --manifest-path desktop-rust/Cargo.toml --release --bin pirate-cinem
 ---
 
 ## English
+
+Get the stable desktop build from the [latest release](https://github.com/cyberboy1999/pirate-cinema/releases/latest). Choose the NSIS installer for Windows x64 or the AppImage for Linux x86_64. Verify the files against the published `SHA256SUMS`.
+
+In the local **1.0.2 candidate**, RuTor results become actionable while descriptions and posters load in the background. FX-Torrent uses a shared media buffer budget of up to 1536 MiB. On Linux, cached posters load as cards come into view, and native Wayland retains the WebKitGTK DMA-BUF path. The Linux candidate also includes an x86_64 Flatpak with GNOME Platform 50 and portal-based backup import. [Installation and profile transfer](packaging/flatpak/README.md).
 
 Pirate Cinema is a local-first media application built with Rust and Dioxus. The desktop app searches a local index or Torznab, downloads the selected file through embedded FX-Torrent, and plays an FFmpeg-generated HLS stream with ArtPlayer. The library and per-file history stay in local SQLite.
 

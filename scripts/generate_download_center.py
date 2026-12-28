@@ -122,7 +122,13 @@ def normalize_release(repo, release):
         raise ValueError("Untrusted release URL")
     edition = next(k for k, v in REPOS.items() if v == repo)
     assets, seen = [], set()
+    checksums = None
     for asset in release.get("assets", []):
+        if asset.get("name") == "SHA256SUMS" and asset.get("state", "uploaded") == "uploaded":
+            url = asset.get("browser_download_url")
+            if safe_url(url, repo, True):
+                checksums = url
+            continue
         info = classify(str(asset.get("name", "")), edition)
         if not info or asset.get("state", "uploaded") != "uploaded":
             continue
@@ -133,7 +139,7 @@ def normalize_release(repo, release):
         seen.add(asset["browser_download_url"])
         assets.append(dict(info, name=str(asset["name"]), url=asset["browser_download_url"], size=max(0, int(asset["size"])), downloads=max(0, int(asset.get("download_count", 0)))))
     order = {"Windows": 0, "Linux": 1, "Android": 2}
-    return {"release": {"name": str(release.get("name") or release["tag_name"]), "tag": str(release["tag_name"]), "date": str(release.get("published_at", ""))[:10], "url": release["html_url"], "assets": sorted(assets, key=lambda a: (order[a["platform"]], a["name"]))}}
+    return {"release": {"name": str(release.get("name") or release["tag_name"]), "tag": str(release["tag_name"]), "date": str(release.get("published_at", ""))[:10], "url": release["html_url"], "checksums": checksums, "assets": sorted(assets, key=lambda a: (order[a["platform"]], a["name"]))}}
 
 
 def escaped(value):
@@ -248,6 +254,9 @@ def make_files(data):
         else:
             details += [f'{edition.title()}: ' + ('No stable release yet / Стабильного релиза пока нет.' if edition in data else 'Release data temporarily unavailable / Данные релиза временно недоступны.')]
         details += [f'{edition.title()}: [Releases]({url}/releases) · [Source]({url}) · [Changelog]({change})' + (f' · {md_text(release["date"])}' if release else '')]
+        if release and release.get('checksums'):
+            checksum_url = urllib.parse.quote(release['checksums'], safe=':/%')
+            details[-1] += f' · [SHA-256]({checksum_url})'
     block += ['## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '', ' '.join(links), '', '<br>\n'.join(details), '', '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
     return files, '\n'.join(block)
 

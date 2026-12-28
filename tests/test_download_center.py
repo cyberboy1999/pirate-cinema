@@ -51,6 +51,19 @@ class DownloadCenterTests(unittest.TestCase):
             self.assertIsNone(dc.classify(name, 'desktop'))
         self.assertIsNone(dc.classify('Cinema-win-x64.exe', 'android'))
 
+    def test_published_checksum_is_linked_without_a_download_card(self):
+        repo = dc.REPOS['desktop']
+        published = release(names=['Pirate-Cinema-Setup-1.0.2-win-x64.exe',
+                                   'Pirate-Cinema-1.0.2-x86_64.AppImage',
+                                   'Pirate-Cinema-1.0.2-x86_64.flatpak', 'SHA256SUMS'])
+        desktop = dc.normalize_release(repo, published)
+        files, block = dc.make_files({'desktop': desktop})
+        self.assertEqual(len([path for path in files if path.startswith('download/')]), 3)
+        self.assertIn(f"[SHA-256]({published['assets'][-1]['browser_download_url']})", block)
+        published['assets'][-1]['state'] = 'new'
+        _, block = dc.make_files({'desktop': dc.normalize_release(repo, published)})
+        self.assertNotIn('[SHA-256]', block)
+
     def test_only_stable_releases(self):
         for changes in [{'prerelease': True}, {'draft': True}, {'tag_name': 'nightly'}, {'name': 'v2.0-rc.1'}, {'name': 'snapshot'}]:
             self.assertIsNone(dc.normalize_release(dc.REPOS['desktop'], dict(release(), **changes))['release'])
