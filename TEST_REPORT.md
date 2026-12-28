@@ -313,3 +313,7 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 ## Combined source Flatpak smoke
 
 Commit a26d1c8 built offline for Cargo inside GNOME SDK 50. The resulting OSTree is 560e82e6d5ffddcf735dc3886606a53b26ddd0cf9fcaedac44cc38113516a526. In one 600-card smoke per backend, first frames were 1756.5/525.9 ms, frame p95 29/25 ms and UI timer p95 24/23 ms on Wayland/XWayland, respectively. Both SQLite integrity checks passed. These are single smoke samples. The previous performance exception was scoped to the prior candidate. The new supervised test and playback telemetry remain pending. See the separate build directory `flatpak-a26d1c8`.
+
+## Linux torrent player fullscreen follow-up
+
+The tester reported playback working with VPN off and the player failing to enter fullscreen. Commit fd61ace routes the Linux ArtPlayer fullscreen button through its web-fullscreen state and the existing desktop window bridge. Controller coverage verifies both transitions. Formatting, all JavaScript suites and 96 Rust tests passed. A separate GNOME 50 Flatpak was built and its checksum verified. Actual fullscreen entry, Escape and exit on the tester's compositor remain pending. The active QA installation was left in place for the ongoing session.
