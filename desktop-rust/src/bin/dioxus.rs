@@ -811,6 +811,32 @@ fn App() -> Element {
                     else startWhenBuffered();
                 }}
             }};
+            const pixelSamples = [];
+            let pixelCallback = null;
+            const pixelVideo = art.template.$video;
+            if ({test_pixel_order} && pixelVideo.requestVideoFrameCallback) {{
+                const frameCanvas = document.createElement('canvas');
+                frameCanvas.width = 108;
+                frameCanvas.height = 42;
+                const pixels = frameCanvas.getContext('2d', {{willReadFrequently:true}});
+                const sampleFrame = (_, metadata) => {{
+                    if (window.__pirateCinemaArt !== art) return;
+                    try {{
+                        pixels.drawImage(pixelVideo,0,0,108,42,0,0,108,42);
+                        const data = pixels.getImageData(0,0,108,42).data;
+                        const packed = new Uint8Array(567);
+                        for (let i=0; i<4536; i++) {{
+                            if (data[i*4+1] > 100) packed[i>>3] |= 1 << (i&7);
+                        }}
+                        if (pixelSamples.length < 240) pixelSamples.push([
+                            metadata.mediaTime, metadata.presentedFrames,
+                            btoa(String.fromCharCode(...packed))
+                        ]);
+                    }} catch (_) {{ return; }}
+                    pixelCallback = pixelVideo.requestVideoFrameCallback(sampleFrame);
+                }};
+                pixelCallback = pixelVideo.requestVideoFrameCallback(sampleFrame);
+            }}
             let testSeekDone = false;
             if ({test_backward_seek}) {{
                 art.on('video:timeupdate', () => {{
@@ -1027,6 +1053,7 @@ fn App() -> Element {
             }};
             void loadAudioTracks();
             const dispose = () => {{
+                if (pixelCallback !== null) pixelVideo.cancelVideoFrameCallback(pixelCallback);
                 if ({linux_fullscreen} && window.__pirateCinemaArt === art && art.fullscreenWeb) art.fullscreenWeb = false;
                 document.removeEventListener('visibilitychange',onVisibility);
                 window.removeEventListener('pc-visibility',onVisibility);
@@ -1043,6 +1070,7 @@ fn App() -> Element {
                 }}).catch(() => {{}});
                 saveProgress();
                 samplePlayback('sample');
+                if (pixelSamples.length) dioxus.send({{kind:'playback_diagnostics',phase:'pixels',frames:pixelSamples.splice(0)}});
             }}
             dispose();
             if (window.__pirateCinemaArt === art) {{
@@ -1073,7 +1101,10 @@ fn App() -> Element {
             test_backward_seek = cfg!(target_os = "linux")
                 && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some()
                 && std::env::var("PIRATE_CINEMA_TEST_BACKWARD_SEEK").as_deref() == Ok("1"),
-            test_fullscreen = std::env::var("PIRATE_CINEMA_TEST_FULLSCREEN").as_deref() == Ok("1")
+            test_fullscreen = std::env::var("PIRATE_CINEMA_TEST_FULLSCREEN").as_deref() == Ok("1"),
+            test_pixel_order = cfg!(target_os = "linux")
+                && std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some()
+                && std::env::var("PIRATE_CINEMA_TEST_PIXEL_ORDER").as_deref() == Ok("1")
         );
         let player_window = desktop.clone();
         spawn(async move {
