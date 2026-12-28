@@ -242,16 +242,31 @@ fn compact_wayland_header(window: &dioxus::desktop::tao::window::Window) {
     else {
         return;
     };
+    let Some(screen) = header.screen() else {
+        return;
+    };
     let provider = gtk::CssProvider::new();
     if provider
-        .load_from_data(b"headerbar { padding-top: 0; padding-bottom: 0; }")
+        .load_from_data(
+            b"headerbar.pc-compact-header { min-height: 28px; padding-top: 0; padding-bottom: 0; }
+              headerbar.pc-compact-header button.titlebutton {
+                  min-height: 28px; padding-top: 0; padding-bottom: 0;
+                  margin-top: 0; margin-bottom: 0;
+              }",
+        )
         .is_err()
     {
         return;
     }
-    header
-        .style_context()
-        .add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    header.style_context().add_class("pc-compact-header");
+    gtk::StyleContext::add_provider_for_screen(
+        &screen,
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    header.connect_destroy(move |_| {
+        gtk::StyleContext::remove_provider_for_screen(&screen, &provider);
+    });
     if std::env::var_os("PIRATE_CINEMA_TEST_EVENTS").is_some() {
         let last_height = std::cell::Cell::new(0);
         header.connect_size_allocate(move |widget, allocation| {
