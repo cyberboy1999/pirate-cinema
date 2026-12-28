@@ -102,3 +102,5 @@ KDE window recordings on 2026-12-29 reproduced stale frames with the default nat
 Standalone WebKitGTK control built and started playback on native Wayland and real XWayland with matching WebKitGTK 2.54.4. The remaining comparison requires authorized capture of the control window. Linux remains NOT READY.
 
 Standalone XWayland direct MP4 capture passed frame ordering across its planned rewind. Native Wayland compositor capture is the remaining control comparison.
+
+Native Wayland standalone Spectacle capture reproduced nine post-seek stale-frame candidates. Direct MP4 controls rule out an application-player dependency. See TEST_REPORT.md.

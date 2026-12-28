@@ -109,3 +109,6 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - [ ] Verify a durable native Wayland playback repair. KDE window captures confirm the frame-order regression and suggest a process-local renderer workaround. See TEST_REPORT.md.
 
 - [ ] Compare actual compositor frames from the prepared standalone control on both backends. Its runtime and startup are verified. See TEST_REPORT.md.
+
+- [x] Record the standalone native Wayland window and compare with XWayland. Native Wayland regressed after the scheduled seek.
+- [ ] Qualify the explicit per-app XWayland fallback for release acceptance, including actual frame order and usability.
