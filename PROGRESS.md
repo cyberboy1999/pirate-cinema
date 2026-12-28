@@ -100,3 +100,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 KDE window recordings on 2026-12-29 reproduced stale frames with the default native Wayland renderer. A process-local DMA-BUF-disabled comparator did not show that frame-order signature in its short capture. See TEST_REPORT.md. Linux status remains NOT READY.
 
 Standalone WebKitGTK control built and started playback on native Wayland and real XWayland with matching WebKitGTK 2.54.4. The remaining comparison requires authorized capture of the control window. Linux remains NOT READY.
+
+Standalone XWayland direct MP4 capture passed frame ordering across its planned rewind. Native Wayland compositor capture is the remaining control comparison.
