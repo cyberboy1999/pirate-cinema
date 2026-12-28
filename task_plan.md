@@ -105,3 +105,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Native and XWayland warmed seek comparisons are complete. Preserve the 23:54:49 snapshot. The remaining minimal capture step is selecting the isolated native Wayland test window in Spectacle, then recording through a visible jump with the parallel diagnostics. No renderer mitigation is verified. **NOT READY.**
 
 - Compare the confirmed native Wayland KWin window capture with a matched capture under a process-local fallback renderer. The exact synchronization fault and mitigation remain unverified. Keep NOT READY.
+
+- [ ] Verify a durable native Wayland playback repair. KDE window captures confirm the frame-order regression and suggest a process-local renderer workaround. See TEST_REPORT.md.
