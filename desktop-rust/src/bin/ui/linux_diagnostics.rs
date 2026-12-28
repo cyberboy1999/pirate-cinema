@@ -47,6 +47,23 @@ pub(super) async fn sample_ui() {
         return;
     }
     let auto_scroll = std::env::var("PIRATE_CINEMA_TEST_SCROLL").is_ok_and(|value| value == "1");
+    if std::env::var("PIRATE_CINEMA_TEST_BACKWARD_SEEK").as_deref() == Ok("1") {
+        spawn(async {
+            let _ = document::eval(
+                r#"for (let i = 0; i < 80; i++) {
+                    const owned = Array.from(document.querySelectorAll('h1'))
+                        .some(heading => heading.textContent.trim() === 'Owned QA fixture');
+                    const watch = document.querySelector('.detail-actions button.primary:not(:disabled)');
+                    if (owned && watch) {
+                        watch.click();
+                        break;
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 250));
+                }"#,
+            )
+            .await;
+        });
+    }
     let script = format!(
         "const autoScroll = {auto_scroll};\n{}",
         include_str!("../../../assets/linux-diagnostics.js")
