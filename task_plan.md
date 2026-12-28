@@ -59,3 +59,9 @@
 - P2: The startup and PSS cost appears with an empty catalog and reproduces independently in standalone host WebKitGTK. Keep the existing thresholds. Record an explicit owner decision if an exception for the measured Linux candidate is accepted.
 - P4: The ordinary desktop chooser import remains manual. Windows remains unverified.
 - P5: Keep both verified package generations and their SHA-256 files. Linux and the overall release remain **NOT READY**.
+
+## Owner decision checkpoint
+
+- P2: The owner-approved exception covers the measured resource and UI timer deviations solely for the tested CachyOS 1.0.2 candidate. Historical thresholds remain in force as reference criteria.
+- P4: Await the real portal chooser import, restart and helper verification. The Windows/NSIS check is outstanding.
+- P5: SHA-256 and build provenance were checked. Linux and the overall release are **NOT READY**.

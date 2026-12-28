@@ -58,3 +58,8 @@
 - Three 0/50/600-card comparisons show that the fixed AppImage adds about 102 MiB tree PSS and 52 ms to first frame even with zero cards. The standalone host WebKitGTK control reproduced a 127.5 MiB empty-page PSS increase with native DMA-BUF.
 - Flatpak uses WebKitGTK 2.54.4 and AppImage uses the host 2.54.6. The release-build startup, RSS and timer results remain recorded against their original gates. The renderer tests do not establish a safe app-side optimization or identify resident poster textures.
 - **Linux NOT READY; overall NOT READY.** The owner must decide whether to accept the documented resource and timer exception for this candidate. The normal portal import and Windows remain separate checks.
+
+## Owner decision checkpoint
+
+- On 28 December 2026 at 08:06 Yekaterinburg time, Stanislav accepted the recorded resource and timer deviations for the tested CachyOS 1.0.2 candidate. The original targets are retained.
+- Rechecked the rebuilt package hashes, build provenance, installed QA Flatpak commit and existing import fixture. **Linux NOT READY** pending one ordinary chooser import and restart. **Overall NOT READY** also pending Windows/NSIS.
