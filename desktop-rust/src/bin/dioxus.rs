@@ -753,6 +753,15 @@ fn App() -> Element {
                     else startWhenBuffered();
                 }}
             }};
+            let testSeekDone = false;
+            if ({test_backward_seek}) {{
+                art.on('video:timeupdate', () => {{
+                    if (testSeekDone || window.__pirateCinemaArt !== art || art.currentTime < 30) return;
+                    testSeekDone = true;
+                    samplePlayback('before_test_seek');
+                    art.currentTime -= 20;
+                }});
+            }}
             document.addEventListener('visibilitychange', onVisibility);
             window.addEventListener('pc-visibility', onVisibility);
             const retryStream = () => {{
