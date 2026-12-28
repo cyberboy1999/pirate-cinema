@@ -16,14 +16,28 @@ The diagnostics harness does not capture video. For an owner-approved recording 
 
 For a direct `flatpak run` launch, the monitor records that specific Flatpak instance, includes its inner processes in metrics, and stops it when the run ends. A launch wrapper may open a descriptor at `PIRATE_CINEMA_TEST_INSTANCE_FILE` and forward its number to `flatpak run --instance-id-fd` to enable the same handling. Use only a separate test profile and test directory when granting file access to the Flatpak.
 
-## Optional XWayland launch
+## Experimental Linux renderer flags
 
-On a Wayland desktop with XWayland available, these commands select GTK's X11 backend for one launch. The package defaults and desktop settings stay in place.
+`--xwayland` and `--wayland-no-dmabuf` are Linux-only, opt-in experimental mitigations, not a proven fix. Without either flag, the application leaves renderer selection and environment variables unchanged. Each flag sets `GDK_BACKEND` and `WEBKIT_DISABLE_DMABUF_RENDERER=1` only in the current process before GTK, Tao and Dioxus initialization. Passing both flags exits with an error without changing the environment.
+
+To try XWayland for one AppImage launch:
 
 ```sh
-GDK_BACKEND=x11 ./Pirate-Cinema-1.0.2-x86_64.AppImage
-flatpak run --nosocket=wayland --socket=x11 --env=GDK_BACKEND=x11 \
-  io.github.cyberboy1999.PirateCinema
+./Pirate-Cinema-1.0.2-x86_64.AppImage --xwayland
 ```
 
-The Flatpak command grants the sandbox access to the shared X11 display for that launch. Use the ordinary launch command for native Wayland. [Flatpak socket permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html)
+For one XWayland Flatpak launch, grant X11 instead of Wayland only for that command:
+
+```sh
+flatpak run --nosocket=wayland --socket=x11 \
+  io.github.cyberboy1999.PirateCinema --xwayland
+```
+
+This does not add a global X11 permission or change the Flatpak manifest. To try native Wayland with WebKitGTK's DMA-BUF renderer disabled, use:
+
+```sh
+./Pirate-Cinema-1.0.2-x86_64.AppImage --wayland-no-dmabuf
+flatpak run io.github.cyberboy1999.PirateCinema --wayland-no-dmabuf
+```
+
+The flags affect only that launch; package defaults and desktop settings stay in place. [Flatpak socket permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html)

@@ -11,6 +11,10 @@ mod linux_diagnostics;
 #[path = "ui/linux_posters.rs"]
 mod linux_posters;
 
+#[cfg(target_os = "linux")]
+#[path = "ui/linux_renderer.rs"]
+mod linux_renderer;
+
 #[cfg(feature = "rutube-prototype")]
 #[path = "../rutube_prototype.rs"]
 mod rutube_prototype;
@@ -161,6 +165,11 @@ struct WebPlayback {
 struct TrayState(tray_icon::TrayIcon);
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = linux_renderer::apply_from_args(std::env::args_os().skip(1)) {
+        eprintln!("{error}");
+        std::process::exit(2);
+    }
     #[cfg(target_os = "linux")]
     linux_diagnostics::startup();
     if let Some(magnet) = std::env::args()
