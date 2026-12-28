@@ -83,3 +83,8 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Confirmed the live loopback FX Range to FFmpeg/HLS pipeline and base WebKit codecs for the same synthetic source. No source changes and no rebuild of packaged artifacts. Temporary Rust example source and harnesses are kept outside the release checkout under ../.
 
 - Added runtime-only WebKit Network/Console/media instrumentation in the isolated Xvfb harness. Connection and page traffic verified; failed to establish a Play click on the synthetic file in this run. No production change or package rebuild.
+
+## Combined source CachyOS Flatpak checkpoint
+
+- Built and installed an isolated QA Flatpak from a26d1c8 on Btrfs. The existing candidate bundles were preserved. The joined source contains the RuTor and native Wayland fixes.
+- The 600-card smoke measured frame p95 29 ms Wayland and 25 ms XWayland. A supervised 60-minute playback/navigation test and restart remain pending. The new candidate is not release-ready.

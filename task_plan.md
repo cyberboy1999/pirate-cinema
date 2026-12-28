@@ -92,3 +92,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Next Linux GUI diagnostic: on the exact packaged figure, capture the in-app player DOM, WebKit network events for the local HLS URL and media/HLS.js errors immediately after the Play action. Compare with verified CLI Range/HLS, before any full seek/restart retry. GPU warnings alone do not account for the timeout. Windows, full Linux playback, CachyOS and Flatpak gates remain open.
 
 - In a visible native session, open Media library → Owned fixture → owned-qa.mp4. Confirm the file row and use its Play button while recording the loopback /watch/ request and HLS.js/media error events. The last instrumented headless run did not reach Play, so no causal fix is justified. Release remains NOT READY.
+
+- The combined Flatpak smoke passed both backend startup and frame checks. Run the separate 60-minute QA session and verify playback, restart and diagnostics before deciding readiness.
