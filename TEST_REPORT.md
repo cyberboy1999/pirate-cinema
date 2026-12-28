@@ -274,3 +274,9 @@ On 28 December 2026 at 08:06 Yekaterinburg time, owner Stanislav chose to accept
 Both rebuilt SHA-256 digests, BUILD_INFO provenance, and the OSTree commit in the isolated QA installation were checked. The existing `runs/gui-profile-transfer/check-transfer.sh` is executable, pins the installed candidate, and points to the separate QA profile and backup. The backup SQLite integrity check passed, the library contains **Owned QA fixture**, and the playback row is 6/18 seconds. The target has no imported profile. The normal system dialog requires the operator to select the printed backup folder. The existing manual sequence above remains the verification procedure.
 
 **Linux NOT READY** pending the ordinary chooser import, restart and helper verification. **Overall release NOT READY** also pending the Windows/NSIS run. The exception authorizes the measured deviations for this candidate only.
+
+## Manual import launcher correction
+
+The owner's two launch attempts did not write the isolated QA target. A read-only sandbox probe confirmed that the previous launcher supplied XDG overrides on the Flatpak command line, but the child shell received Flatpak's default per-app XDG paths. The original silent verification stopped on the missing QA database. Whether the earlier attempts imported into the default app profile is unverified. No files in that profile were inspected, edited, or removed.
+
+The existing helper now exports the three QA XDG paths from inside the sandbox before executing the application. A sandbox preflight confirmed the expected path and write access to the QA directories without writing test data or launching the app. Verification now reports missing profile databases explicitly. The ordinary chooser and restart sequence must be completed with this corrected helper. **Linux NOT READY; overall release NOT READY.**
