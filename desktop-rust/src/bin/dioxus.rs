@@ -628,7 +628,8 @@ fn App() -> Element {
                         'Rate': 'Скорость', 'Default': 'По умолчанию', 'Normal': 'Обычная', 'Open': 'Открыть',
                         'Play Speed': 'Скорость', 'Aspect Ratio': 'Соотношение сторон',
                         'Fullscreen': 'Полный экран', 'Exit Fullscreen': 'Выйти из полного экрана',
-                        'Web Fullscreen': 'На всё окно', 'Exit Web Fullscreen': 'Выйти из режима окна',
+                        'Web Fullscreen': {linux_fullscreen} ? 'Полный экран' : 'На всё окно',
+                        'Exit Web Fullscreen': {linux_fullscreen} ? 'Выйти из полного экрана' : 'Выйти из режима окна',
                         'PIP Mode': 'Картинка в картинке', 'Exit PIP Mode': 'Выйти из PiP',
                         'Mini Player': 'Мини-плеер', 'Video Flip': 'Отразить видео',
                         'Horizontal': 'Горизонтально', 'Vertical': 'Вертикально', 'Reconnect': 'Переподключиться',
@@ -641,7 +642,7 @@ fn App() -> Element {
                     }}
                 }},
                 autoplay: false,
-                fullscreen: true,
+                fullscreen: !{linux_fullscreen},
                 fullscreenWeb: true,
                 pip: true,
                 hotkey: true,
@@ -845,7 +846,7 @@ fn App() -> Element {
                 container.tabIndex = -1;
                 container.focus({{ preventScroll: true }});
             }});
-            art.on('fullscreen', active => dioxus.send({{ kind: 'fullscreen', active }}));
+            art.on({linux_fullscreen} ? 'fullscreenWeb' : 'fullscreen', active => dioxus.send({{ kind: 'fullscreen', active }}));
             art.on('video:ended', () => {{
                 saveProgress();
                 if (!switching && autoNext) {{
@@ -933,6 +934,7 @@ fn App() -> Element {
             }};
             void loadAudioTracks();
             const dispose = () => {{
+                if ({linux_fullscreen} && window.__pirateCinemaArt === art && art.fullscreenWeb) art.fullscreenWeb = false;
                 document.removeEventListener('visibilitychange',onVisibility);
                 window.removeEventListener('pc-visibility',onVisibility);
                 clearLocalSubtitle();
@@ -970,7 +972,8 @@ fn App() -> Element {
             current_file_id = current_file_id,
             player_state_js = PLAYER_STATE_JS,
             audio_preference = audio_preference,
-            auto_next = auto_next
+            auto_next = auto_next,
+            linux_fullscreen = cfg!(target_os = "linux")
         );
         let player_window = desktop.clone();
         spawn(async move {
