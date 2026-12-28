@@ -1475,6 +1475,167 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "requires explicit isolated loopback network namespace and temporary profile"]
+    async fn rutor_search_adds_loopback_magnet_and_deduplicates() -> anyhow::Result<()> {
+        use std::io::Write;
+
+        anyhow::ensure!(
+            std::env::var("PIRATE_CINEMA_RUTOR_QA").ok().as_deref() == Some("1"),
+            "set PIRATE_CINEMA_RUTOR_QA=1 inside an isolated loopback-only network namespace"
+        );
+        let profile = std::path::PathBuf::from(
+            std::env::var_os("PIRATE_CINEMA_DATA_DIR")
+                .ok_or_else(|| anyhow::anyhow!("PIRATE_CINEMA_DATA_DIR is required"))?,
+        );
+        anyhow::ensure!(
+            profile.is_dir(),
+            "PIRATE_CINEMA_DATA_DIR must be an existing directory: {}",
+            profile.display()
+        );
+        let mut entries = std::fs::read_dir(&profile)?;
+        anyhow::ensure!(
+            entries.next().is_none(),
+            "PIRATE_CINEMA_DATA_DIR must be empty: {}",
+            profile.display()
+        );
+
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let directory = tempfile::tempdir()?;
+        let movie = vec![47; 16 * 1024];
+        let metadata = fixture_torrent(&[("movie.mp4", movie.clone())], movie.len());
+        let parsed = TorrentMetadata::try_from(metadata.as_slice())?;
+        let hash = parsed
+            .info_hash
+            .v1_as_str()
+            .ok_or_else(|| anyhow::anyhow!("missing v1 hash"))?
+            .to_ascii_lowercase();
+        std::fs::create_dir(directory.path().join("fixture"))?;
+        std::fs::write(directory.path().join("fixture/movie.mp4"), &movie)?;
+        let (_seed, peer) = spawn_seed(directory.path(), &metadata, 1).await?;
+
+        let mut compact_response = b"d8:intervali60e5:peers6:".to_vec();
+        compact_response.extend_from_slice(&[127, 0, 0, 1]);
+        compact_response.extend_from_slice(&peer.port().to_be_bytes());
+        compact_response.push(b'e');
+        let tracker_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let tracker_port = tracker_listener.local_addr()?.port();
+        let router = Router::new().route("/announce", get(move || async move { compact_response }));
+        let tracker = tokio::spawn(async move { axum::serve(tracker_listener, router).await });
+        let magnet = format!(
+            "magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A{tracker_port}%2Fannounce"
+        );
+
+        let alias_hash = "b".repeat(40);
+        let index = serde_json::json!([
+            {
+                "Title": "Rutor QA Loopback",
+                "Name": "loopback-fixture",
+                "Magnet": magnet.clone(),
+                "Size": movie.len().to_string(),
+                "Seed": 42,
+                "Tracker": "Loopback QA"
+            },
+            {
+                "Title": "Rutor QA Loopback",
+                "Magnet": "magnet:?xt=urn:btih:invalid",
+                "Hash": "invalid",
+                "Seed": 999
+            },
+            {
+                "Name": "Rutor Alias",
+                "Hash": alias_hash.clone(),
+                "Seed": 3
+            }
+        ]);
+        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), Default::default());
+        encoder.write_all(index.to_string().as_bytes())?;
+        let compressed = encoder.finish()?;
+        let index_dir = profile.join("rqbit");
+        std::fs::create_dir_all(&index_dir)?;
+        std::fs::write(index_dir.join("rutor.ls"), compressed)?;
+
+        let embedded =
+            crate::embedded::search(&profile, "Rutor QA Loopback").map_err(anyhow::Error::msg)?;
+        assert_eq!(embedded.len(), 1);
+        assert_eq!(embedded[0].hash, hash);
+        assert_eq!(embedded[0].magnet, magnet);
+        let alias = crate::embedded::search(&profile, "Rutor Alias").map_err(anyhow::Error::msg)?;
+        assert_eq!(alias.len(), 1);
+        assert_eq!(alias[0].hash, alias_hash);
+        assert!(crate::embedded::search(&profile, "Rutor QA Missing")
+            .map_err(anyhow::Error::msg)?
+            .is_empty());
+
+        let found = tokio::task::spawn_blocking(|| {
+            crate::desktop_engine::search_all_sources("", "rutor", "Rutor QA Loopback")
+                .map_err(anyhow::Error::msg)
+        })
+        .await??;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].hash, hash);
+        assert_eq!(found[0].magnet, magnet);
+
+        let link = found[0].magnet.clone();
+        let title = found[0].title.clone();
+        let added = tokio::task::spawn_blocking({
+            let link = link.clone();
+            let title = title.clone();
+            move || crate::desktop_engine::add_magnet("", &link, &title).map_err(anyhow::Error::msg)
+        })
+        .await??;
+        assert!(!added.already_exists);
+        assert_eq!(added.hash, hash);
+
+        let (_, library) = tokio::task::spawn_blocking(|| {
+            crate::desktop_engine::read_library("").map_err(anyhow::Error::msg)
+        })
+        .await??;
+        assert_eq!(library.len(), 1);
+        assert_eq!(library[0].hash, hash);
+
+        let files = tokio::task::spawn_blocking({
+            let hash = hash.clone();
+            move || {
+                crate::desktop_engine::torrent_video_files("", &hash).map_err(anyhow::Error::msg)
+            }
+        })
+        .await??;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].name, "movie.mp4");
+        assert_eq!(files[0].path, "movie.mp4");
+        assert_eq!(files[0].length, movie.len() as u64);
+
+        let added_again = tokio::task::spawn_blocking({
+            let link = link.clone();
+            let title = title.clone();
+            move || crate::desktop_engine::add_magnet("", &link, &title).map_err(anyhow::Error::msg)
+        })
+        .await??;
+        assert!(added_again.already_exists);
+        assert_eq!(added_again.hash, hash);
+        let (_, library_again) = tokio::task::spawn_blocking(|| {
+            crate::desktop_engine::read_library("").map_err(anyhow::Error::msg)
+        })
+        .await??;
+        assert_eq!(library_again, library);
+
+        let invalid = tokio::task::spawn_blocking(|| {
+            crate::desktop_engine::add_magnet("", "magnet:?xt=urn:btih:not-a-valid-hash", "Invalid")
+                .map_err(anyhow::Error::msg)
+        })
+        .await?;
+        assert!(invalid.is_err());
+        let (_, library_after_invalid) = tokio::task::spawn_blocking(|| {
+            crate::desktop_engine::read_library("").map_err(anyhow::Error::msg)
+        })
+        .await??;
+        assert_eq!(library_after_invalid, library);
+
+        tracker.abort();
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn stalled_playback_releases_reservations_and_can_restart() -> anyhow::Result<()> {
         let _lock = TEST_BUDGET_LOCK.lock().await;
         let directory = tempfile::tempdir()?;
