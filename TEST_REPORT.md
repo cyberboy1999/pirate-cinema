@@ -280,3 +280,9 @@ Both rebuilt SHA-256 digests, BUILD_INFO provenance, and the OSTree commit in th
 The owner's two launch attempts did not write the isolated QA target. A read-only sandbox probe confirmed that the previous launcher supplied XDG overrides on the Flatpak command line, but the child shell received Flatpak's default per-app XDG paths. The original silent verification stopped on the missing QA database. Whether the earlier attempts imported into the default app profile is unverified. No files in that profile were inspected, edited, or removed.
 
 The existing helper now exports the three QA XDG paths from inside the sandbox before executing the application. A sandbox preflight confirmed the expected path and write access to the QA directories without writing test data or launching the app. Verification now reports missing profile databases explicitly. The ordinary chooser and restart sequence must be completed with this corrected helper. **Linux NOT READY; overall release NOT READY.**
+
+## Normal desktop import accepted
+
+On 28 December 2026 the owner completed the normal chooser sequence with the corrected isolated QA launcher. The helper succeeded after the restart. A separate read-only verification found **Owned QA fixture** in the imported catalog, SQLite integrity `ok`, and the saved playback row at 6/18 seconds. The imported profile also contained its runtime cache directory after launch. The original QA profile had no playback rows. The settings files differ in JSON serialization, and their parsed values are identical. The helper now compares the serialized files quietly before checking parsed equality.
+
+**Linux READY for the tested CachyOS 1.0.2 candidate.** The owner-approved resource and timer exception applies to this candidate. **Overall release NOT READY** pending the actual Windows/NSIS regression. No publication was performed.

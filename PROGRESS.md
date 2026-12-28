@@ -63,3 +63,5 @@
 
 - On 28 December 2026 at 08:06 Yekaterinburg time, Stanislav accepted the recorded resource and timer deviations for the tested CachyOS 1.0.2 candidate. The original targets are retained.
 - Rechecked the rebuilt package hashes, build provenance, installed QA Flatpak commit and existing import fixture. **Linux NOT READY** pending one ordinary chooser import and restart. **Overall NOT READY** also pending Windows/NSIS.
+
+- The normal desktop chooser import and restart passed with the corrected QA launcher. Read-only verification confirmed Owned QA fixture, 6/18-second playback, matching parsed settings, and an empty original playback history. **Linux READY on the tested CachyOS candidate. Overall NOT READY pending Windows/NSIS.**

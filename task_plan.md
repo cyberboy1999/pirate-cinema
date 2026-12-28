@@ -65,3 +65,5 @@
 - P2: The owner-approved exception covers the measured resource and UI timer deviations solely for the tested CachyOS 1.0.2 candidate. Historical thresholds remain in force as reference criteria.
 - P4: Await the real portal chooser import, restart and helper verification. The Windows/NSIS check is outstanding.
 - P5: SHA-256 and build provenance were checked. Linux and the overall release are **NOT READY**.
+
+- The normal Linux chooser import and restart passed. **Linux READY for the tested CachyOS 1.0.2 candidate under the owner-approved exception. Overall NOT READY pending Windows/NSIS.**
