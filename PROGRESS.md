@@ -108,3 +108,5 @@ Native Wayland standalone Spectacle capture reproduced nine post-seek stale-fram
 Built and verified Flatpak 8cc18e2. XWayland compatibility mode reached playback and showed forward frame order in its measured window capture. Native no-DMA-BUF started and sought but compositor output remains unverified. Linux remains NOT READY.
 
 The direct RuTor search path is independent of remote metadata. The isolated compressed-index → loopback add regression and desktop binary tests passed.
+
+8bd2486 Flatpak built, verified and installed in isolated QA. GUI RuTor search/add/duplicate and short actual XWayland playback on the 65-minute fixture passed. The one hour-long owner acceptance run is pending.

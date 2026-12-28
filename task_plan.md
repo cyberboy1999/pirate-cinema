@@ -119,3 +119,7 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 
 - [x] Remove metadata lookup from foreground search and add acknowledgment.
 - [ ] Verify the search and add changes through the packaged desktop UI.
+
+- [x] Verify packaged RuTor GUI search/add/duplicate in an isolated Xvfb session.
+- [x] Build, hash and verify Flatpak 8bd2486 and start the long fixture on XWayland.
+- [ ] Complete the one 60-minute owner acceptance on the opt-in compatibility candidate.
