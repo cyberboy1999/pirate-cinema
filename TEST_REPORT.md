@@ -245,3 +245,24 @@ Three scroll runs per cell used the rebuilt packages. Values are medians of the 
 All 24 rebuilt-package frame measurements passed. One AppImage XWayland 50-card run recorded a UI timer p95 of 21 ms, with a median of 18 ms. The native Flatpak 600-card timer p95 measured 22–23 ms in the release comparison and 23 ms across the separate default-backend series.
 
 **Linux NOT READY.** Frame pacing passes the tested gate. The native startup margins, AppImage peak RSS margin, Flatpak native 600-card timer and normal desktop chooser import remain open. The isolated chooser encountered a Documents Portal mount restriction. To verify the ordinary chooser, use the manual sequence above with the QA helper pinned to the rebuilt Flatpak commit. **Overall release NOT READY.** Windows/NSIS also requires an actual Windows run.
+
+## Native resource phase isolation
+
+The existing release packages were measured with fresh 0-, 50- and 600-card profiles on CachyOS. Each package/revision/catalog cell contains three runs. Existing 600-card release runs and fixed 50-card runs were reused. The new small and empty cases use the same monitor. First-frame values below use the browser event timestamp itself. The acceptance table above uses the recorded event arrival time, so differences of a few tenths of a millisecond are expected.
+
+| Package and cards | First frame before → fixed, ms | Peak tree PSS before → fixed, MiB | Web-process peak PSS before → fixed, MiB |
+| --- | ---: | ---: | ---: |
+| AppImage 0 | 596.8 → 648.8 | 343.5 → 445.6 | 158.5 → 215.6 |
+| AppImage 50 | 572.0 → 645.0 | 408.6 → 510.0 | 222.9 → 278.7 |
+| AppImage 600 | 582.1 → 650.6 | 460.2 → 589.3 | 260.0 → 348.2 |
+| Flatpak 0 | 711.3 → 766.4 | 416.6 → 430.1 | 160.0 → 207.4 |
+| Flatpak 50 | 711.9 → 760.6 | 494.8 → 477.6 | 242.9 → 254.4 |
+| Flatpak 600 | 731.0 → 804.3 | 530.9 → 546.3 | 248.3 → 310.8 |
+
+In AppImage, about 102 MiB of the 129 MiB 600-card tree PSS increase was already present with zero cards. The first-frame delay was already 52 ms with zero cards. The AppImage launcher reached Rust in 35–38 ms across cases. At 600 cards the Rust-start-to-frame median was 545.9 → 614.4 ms, while library preparation was 22.7 → 22.4 ms. This places the observed startup increase after Rust entry and outside the measured catalog preparation. At 600 cards, Flatpak showed 647.2 → 717.9 ms from Rust entry to the first frames and 22.9 → 24.3 ms of catalog preparation. Flatpak uses runtime WebKitGTK 2.54.4. AppImage uses CachyOS host WebKitGTK 2.54.6. Renderer integration and the runtime environment differ, so this is not a controlled comparison of WebKit versions.
+
+A standalone GTK3 WebKitGTK control on the same host used the same window and representative page and changed only the process-local renderer override. These are exploratory single before/after runs. With zero images, first frame was 391.2 → 538.5 ms and peak tree PSS 267.0 → 394.5 MiB. With 50 cards the peak was 342.1 → 469.1 MiB. Both 50-card cases produced 30 completed PNG resource records and reached 50 available image elements. The first PNG resource completion was 479.9 → 524.2 ms from launch, while first frame was 588.9 → 580.1 ms in that pair. Resource completion and natural dimensions do not time the decoder or identify resident textures. The sampled DRM file descriptors exposed no per-client resident-memory fields. The control demonstrates a similar memory cost without Pirate Cinema or Dioxus. It does not show that the cost applies to every GPU or every WebKitGTK build.
+
+The residual catalog-associated increase at 600 cards cannot be attributed to individual posters or textures with these counters. No scoped app-side resource change is supported by these measurements. The published acceptance targets remain 10% for startup and peak RSS and 20 ms for the UI timer. Code and package hashes remain at the already tested candidate. Raw reports are in `wayland-fixed-builds/package-matrix` and `engine-control`.
+
+**Linux NOT READY; overall release NOT READY.** An owner decision is needed on whether to accept a documented exception for this Linux candidate while keeping the reference thresholds. On the 600-card native tests, AppImage first frame increased 582.3 → 650.7 ms (+11.75%) and peak RSS 712.8 → 895.4 MiB (+25.62%). Flatpak first frame increased 731.1 → 804.5 ms (+10.04%) and UI timer p95 was 23 ms. The ordinary desktop chooser import remains a separate manual Linux gate. Windows/NSIS remains a separate overall release gate.

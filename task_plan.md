@@ -53,3 +53,9 @@
 - P2: All rebuilt Wayland and XWayland frame cases passed. Native startup, AppImage peak RSS and the 600-card native Flatpak timer remain outside the established margins.
 - P4: Both package upgrade-copy, owned playback, seek and normal close checks are recorded, including Flatpak upgrade on Debian 12 userspace. Run the documented normal-session chooser and Windows scenarios when available.
 - P5: New SHA-256, build provenance, package results and bilingual notes are in the local candidate directory. Linux and the overall release are **NOT READY**.
+
+## Resource isolation checkpoint
+
+- P2: The startup and PSS cost appears with an empty catalog and reproduces independently in standalone host WebKitGTK. Keep the existing thresholds. Record an explicit owner decision if an exception for the measured Linux candidate is accepted.
+- P4: The ordinary desktop chooser import remains manual. Windows remains unverified.
+- P5: Keep both verified package generations and their SHA-256 files. Linux and the overall release remain **NOT READY**.

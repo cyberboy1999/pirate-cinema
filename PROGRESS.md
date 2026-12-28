@@ -52,3 +52,9 @@
 - All 24 rebuilt-package frame samples passed at 50 and 600 cards across Wayland and XWayland. Native 600-card medians were 24 ms AppImage and 28 ms Flatpak. The latter remains at 23 ms UI timer p95 against the 20 ms target.
 - Release-build comparisons confirm startup increases of 68.4/73.4 ms for AppImage/Flatpak. AppImage peak RSS grew 182.6 MiB and PSS grew 129.1 MiB. Flatpak peak RSS grew 63.7 MiB and remained within its relative margin. AppImage upgrade-copy SQLite rows matched.
 - Linux and the overall release are **NOT READY**. Local artifacts and previous bundles are preserved. Normal chooser, native resource/timer criteria and Windows remain open as documented.
+
+## Resource isolation checkpoint
+
+- Three 0/50/600-card comparisons show that the fixed AppImage adds about 102 MiB tree PSS and 52 ms to first frame even with zero cards. The standalone host WebKitGTK control reproduced a 127.5 MiB empty-page PSS increase with native DMA-BUF.
+- Flatpak uses WebKitGTK 2.54.4 and AppImage uses the host 2.54.6. The release-build startup, RSS and timer results remain recorded against their original gates. The renderer tests do not establish a safe app-side optimization or identify resident poster textures.
+- **Linux NOT READY; overall NOT READY.** The owner must decide whether to accept the documented resource and timer exception for this candidate. The normal portal import and Windows remain separate checks.
