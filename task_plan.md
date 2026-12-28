@@ -94,3 +94,8 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - In a visible native session, open Media library → Owned fixture → owned-qa.mp4. Confirm the file row and use its Play button while recording the loopback /watch/ request and HLS.js/media error events. The last instrumented headless run did not reach Play, so no causal fix is justified. Release remains NOT READY.
 
 - The combined Flatpak smoke passed both backend startup and frame checks. Run the separate 60-minute QA session and verify playback, restart and diagnostics before deciding readiness.
+
+- Investigate the observed persistent playback stutter with opt-in seek and video metrics. Controlled native Wayland and X11 probes did not reproduce it. Keep the report open.
+- Check compositor fullscreen transitions, scoped Wayland header sizing, and stage-specific FX-Torrent timeout diagnostics in the unified package.
+
+- Unified local Flatpak built and checked for compact native Wayland header, fullscreen enter/exit, backward seek and XWayland scroll. A later real-session test should confirm sustained video presentation and the physical fullscreen controls. Keep the VPN-dependent timeout and reported stutter open until reproduced. Windows/NSIS remains separate.

@@ -88,3 +88,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 
 - Built and installed an isolated QA Flatpak from a26d1c8 on Btrfs. The existing candidate bundles were preserved. The joined source contains the RuTor and native Wayland fixes.
 - The 600-card smoke measured frame p95 29 ms Wayland and 25 ms XWayland. A supervised 60-minute playback/navigation test and restart remain pending. The new candidate is not release-ready.
+
+- Preserved and checksummed both owner-session logs. Investigated persistent seek stutter and could not reproduce it in controlled local X11 and native Wayland playback. The unified QA Flatpak adds opt-in video diagnostics, corrects the fullscreen bridge, labels FX-Torrent timeout stages, and reduces the measured Flatpak Wayland titlebar from 48 to 40 logical pixels. Overall release remains NOT READY.
