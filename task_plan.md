@@ -101,3 +101,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Unified local Flatpak built and checked for compact native Wayland header, fullscreen enter/exit, backward seek and XWayland scroll. A later real-session test should confirm sustained video presentation and the physical fullscreen controls. Keep the VPN-dependent timeout and reported stutter open until reproduced. Windows/NSIS remains separate.
 
 - Track the confirmed physical frame-order defect. Correlate a consented native Wayland test-window recording with video callback pixel/PTS data to distinguish the compositor/display path from earlier stages. The isolated Xvfb and encoder controls do not reproduce the phone evidence. Do not mark the defect fixed or the candidate READY.
+
+- Native and XWayland warmed seek comparisons are complete. Preserve the 23:54:49 snapshot. The remaining minimal capture step is selecting the isolated native Wayland test window in Spectacle, then recording through a visible jump with the parallel diagnostics. No renderer mitigation is verified. **NOT READY.**
