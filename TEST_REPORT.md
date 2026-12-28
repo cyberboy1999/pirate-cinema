@@ -294,3 +294,7 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Windows host reports Ryzen 7 5700X and GeForce RTX 4060. Free disk at preflight was 287.85 GiB on C: and 489.23 GiB on Z:. No performance sample has been accepted yet.
 
 - Ubuntu WSL2 / WSLg 1.0.79: SHA-256 verified for both exported 10a3bf0 packages. AppImage initialized a native Wayland window, submitted buffers and received frame callbacks. XWayland exposed the visible title Pirate Cinema 1.0.2. Native Wayland log reports EGL/DRI render-device warnings. Flatpak runtime, playback, and rebuilt shared RuTor changes are outside this startup result. Logs in profile/wslg-102.
+
+- Windows integration: cargo test --locked --offline passed 81 library + 12 GUI-binary tests, 8 ignored. Included the parallel two-session RAM-ledger and Range cases. The separate owned 1.77 GiB test is running; results go to ../rc-102-range.log. No claim of live GUI, exact 1536 MiB end-to-end usage or system-drive write tracing yet.
+
+- Windows release and fmt/Clippy succeeded. Large owned Range test passed in 345.10 s (1,897,447,198 bytes, eviction/refetch, 756,023,296 peak charged bytes in one session). NSIS built and SHA-256 independently matched 3cf4c408a5f1e0f835e4590207dbb48b76ee5a0a63ebba24accb483fed903d68. Windows Sandbox opened but exposed no accessibility state and wrote no guest transcript. Upgrade, profile retention, GUI playback and performance remain unverified.

@@ -69,3 +69,7 @@
 ## Windows integration checkpoint
 
 Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried over the two local RuTor changes from the 21635d0 worktree: release the search UI before background metadata and buffer compressed index reads. Both are shared code and require a Linux regression run for unified artifacts. Seven JS controller files passed. Windows Rust build and packaged acceptance are pending. Exported Linux artifacts retain their verified 10a3bf0 provenance. Overall NOT READY.
+
+- Windows offline Rust tests passed (93/8). Release compilation, locked Clippy and the owned large Range test are in flight. Prepared the NSIS stage from the established Windows dependencies; ../rc-102-package.ps1 will package the successful release binary and record hashes. WSLg startup evidence recorded at e0035b7.
+
+- Windows executable from e0035b7 and NSIS are built in ../rc-102-artifacts. Large Range and locked Clippy passed. Overall NOT READY pending successful isolated upgrade, full GUI acceptance/performance, and regression on Linux built from the integrated code.
