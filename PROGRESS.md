@@ -75,3 +75,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Windows executable from e0035b7 and NSIS are built in ../rc-102-artifacts. Large Range and locked Clippy passed. Overall NOT READY pending successful isolated upgrade, full GUI acceptance/performance, and regression on Linux built from the integrated code.
 
 - Updated the checkout root README and existing Download Center in df899fa. GitHub latest was verified as v1.0.1 with NSIS, AppImage and SHA256SUMS. Source notes distinguish the local 1.0.2 Flatpak. Ubuntu WSL locked all-target/all-feature tests, Clippy and native release build were started with their target directory on Z:.
+
+- Ubuntu WSL native tests, Clippy, release build and local AppImage packaging completed for integrated RuTor source. AppImage launched in isolated Xvfb; physical WSLg remained deferred while the desktop was locked. Windows dual-session large Range and both FFmpeg preflights passed.

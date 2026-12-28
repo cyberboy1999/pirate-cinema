@@ -79,3 +79,10 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Resume with ../rc-102-sandbox/upgrade.wsb in an accessible desktop session. If the guest starts but the logon script does not, inspect the guest and launch C:\PCInput\guest.ps1 through its normal PowerShell policy. Guest outputs are mapped to ../rc-102-sandbox/output. Follow with populated-profile preservation and the GUI matrix.
 
 - Read ../rc-102-linux-test.log, ../rc-102-linux-clippy.log and ../rc-102-linux-build.log in that order. The running command chains all three with && and uses CARGO_TARGET_DIR=/mnt/z/ChatGPT/desktop-rust/profile/rc-102-linux-target. If interrupted, rerun cargo test --locked --offline --all-targets --all-features --manifest-path desktop-rust/Cargo.toml from this checkout in Ubuntu. A new Flatpak smoke needs GNOME Platform 50; this WSL installation reported only 49. Preserve the measured Windows and CachyOS packages.
+
+## Acceptance on the returning desktop session
+
+1. Launch the staged upgrade.wsb from the isolated rc-102-sandbox directory. Require guest transcript for both exact versions and a separate populated synthetic SQLite/settings/history comparison after restart. Keep the host installation and user profile outside the test.
+2. In matched isolated Windows profiles, compare 1.0.1 and 1.0.2 with three paired runs at 50 and 600 cards. Record first frame and process-tree RSS (<=10% increase), p95 frame interval (<=35 ms) and p95 UI timer (<=20 ms).
+3. Run owned playback on the candidate and record seek forward/back, second audio track, restart position and close. Capture Windows File I/O + process start/stop ETL scoped to this launch. Export via tracerpt, resolve file object names and process descendants, and inspect media writes on the C: volume. Count unresolved events and record WebView2/FFmpeg separately. The prior fx-etl-audit-v2.py hard-codes an old PID and path; use its procedure with the new trace values.
+4. Check the rebuilt AppImage under real WSLg Wayland and XWayland. Native CachyOS and Flatpak GNOME 50 remain distinct acceptance checks.
