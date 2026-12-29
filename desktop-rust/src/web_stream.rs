@@ -520,16 +520,28 @@ pub fn prepare_at(
     file: &VideoFile,
     expected_epoch: usize,
 ) -> Result<(String, String, String), String> {
+    prepare_at_observed(hash, file, expected_epoch, |_| {})
+}
+
+pub fn prepare_at_observed(
+    hash: &str,
+    file: &VideoFile,
+    expected_epoch: usize,
+    mut milestone: impl FnMut(&'static str),
+) -> Result<(String, String, String), String> {
     let epoch = expected_epoch;
     if EPOCH.load(Ordering::Acquire) != epoch {
         return Err("Подготовка воспроизведения отменена".into());
     }
+    milestone("source_open_begin");
     let stream = desktop_engine::open_playback(hash, file)?;
+    milestone("source_open_done");
     let source = stream.url.clone();
     if EPOCH.load(Ordering::Acquire) != epoch {
         return Err("Подготовка воспроизведения отменена".into());
     }
     let probe = probe(&source, epoch)?;
+    milestone("source_probe_done");
     let video = Arc::new(Video {
         source,
         ram: ram::Cache::default(),

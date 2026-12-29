@@ -466,3 +466,16 @@ Dependency update: offline Desktop cargo check passed. Seven Torznab tests, nine
 ## Dependency-refresh QA bundle
 
 Flatpak facc1e1 SHA256: bb8cfb062ff548f0d9324820480924b5c10bee02c812ef2414053ed4c3b77594. Installed OSTree: 9c9c2b02c665e62e18310f851f645bcca94e528e80952aa4395588715016d222. All 108 non-ignored Rust tests and seven JS suites passed. Packaged Xvfb test gui-rutor.joxTbnDF found one local release and confirmed both add notices and one SQLite row. XWayland session x11.5ULIGion reached playback with the owned fixture and passed SQLite integrity. This smoke did not measure long-duration stability or presentation frame ordering. Release remains NOT READY because runtime media advisories and native Wayland remain open.
+
+## Watch-to-playing startup diagnosis
+
+Added opt-in, URL-free Linux timestamps for the Watch callback, source opening, probe completion, HLS publication and the first fragment. The existing video playing event is the final timestamp. The instrumented native debug build passed cargo check/build and all seven JS suites. Measurements used an authenticated Xvfb display, host WebKitGTK/FFmpeg and loopback-only seed with the owned 65-minute MP4. This experiment is separate from the Flatpak acceptance.
+
+| Mode | Watch to source opened | Source open to FFmpeg probe done | HLS ready to first fragment loaded | HLS fragment first-byte stat | Watch to playing |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clean profile | 0.264 s | 17.006 s | 1.653 s | 131 ms | 19.795 s |
+| Restart of same profile and seed | 0.264 s | 17.006 s | 0.505 s | 142 ms | 18.624 s |
+| Clean profile, test seed TCP_NODELAY | 0.070 s | 17.003 s | 1.447 s | 142 ms | 19.352 s |
+| Restart, test seed TCP_NODELAY | 0.259 s | 17.004 s | 0.508 s | 142 ms | 18.616 s |
+
+The FFmpeg probe was the dominant interval and did not improve with the seed's TCP_NODELAY option. The source MP4 has a 4,476,050-byte moov atom. A single direct disk FFmpeg invocation read its parameters in 2.186 s, compared with about 17 s through the prepared FX loopback stream. This identifies the probe-over-FX interval. It does not isolate a particular range, scheduler, or parser defect. Next use a direct loopback HTTP Range control with the same MP4 to separate the FX reader from FFmpeg HTTP probing, then review the actual range/timing sequence. Raw evidence is in `playback-startup.WNdvQfHg` and `playback-startup-nodelay.Tnob74vw`. No production behavior was changed.

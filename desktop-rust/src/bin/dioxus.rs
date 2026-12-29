@@ -654,10 +654,17 @@ fn App() -> Element {
                 restorePositionListener=restorePosition;
                 target.addEventListener('loadedmetadata', restorePosition, {{ once: true }});
                 hls.on(window.Hls.Events.FRAG_BUFFERED, startWhenBuffered);
-                hls.on(window.Hls.Events.FRAG_LOADED, () => {{
+                hls.on(window.Hls.Events.FRAG_LOADED, (_event, data) => {{
                     recoveryAttempts = 0;
                     if (!streamHealthy) {{
                         streamHealthy = true;
+                        if ({playback_diagnostics}) {{
+                            const time = data?.frag?.stats?.loading;
+                            const elapsed = Number.isFinite(time?.start) && Number.isFinite(time?.first)
+                                && time.first >= time.start ? time.first - time.start : null;
+                            dioxus.send({{ kind: 'playback_diagnostics', phase: 'first_fragment_loaded',
+                                first_byte_ms: elapsed }});
+                        }}
                         dioxus.send({{ kind: 'healthy' }});
                     }}
                 }});
@@ -1492,6 +1499,8 @@ fn App() -> Element {
             page.set(Page::Player);
             return;
         }
+        #[cfg(target_os = "linux")]
+        linux_diagnostics::event("playback_watch", serde_json::json!({ "resume": resume }));
         let queue = files
             .read()
             .iter()
@@ -2836,8 +2845,27 @@ fn launch_playback(
             } else {
                 0
             };
-            let (mut url, probe_url, heartbeat_url) =
-                pirate_cinema_core::web_stream::prepare_at(&torrent.hash, &file, stream_epoch)?;
+            #[cfg(target_os = "linux")]
+            let prepared = pirate_cinema_core::web_stream::prepare_at_observed(
+                &torrent.hash,
+                &file,
+                stream_epoch,
+                |phase| {
+                    linux_diagnostics::event(
+                        "playback_prepare",
+                        serde_json::json!({ "phase": phase }),
+                    )
+                },
+            );
+            #[cfg(not(target_os = "linux"))]
+            let prepared =
+                pirate_cinema_core::web_stream::prepare_at(&torrent.hash, &file, stream_epoch);
+            let (mut url, probe_url, heartbeat_url) = prepared?;
+            #[cfg(target_os = "linux")]
+            linux_diagnostics::event(
+                "playback_prepare",
+                serde_json::json!({ "phase": "hls_ready" }),
+            );
             if SHUTDOWN_REQUESTED.load(Ordering::Acquire)
                 || PLAYBACK_GENERATION.load(Ordering::Acquire) != generation
                 || !PLAYBACK_VISIBLE.load(Ordering::Acquire)
