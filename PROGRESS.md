@@ -172,3 +172,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Current Windows NSIS built and SHA verified. Preserved isolated playback and guest evidence. New Sandbox session started and connected through official CLI to continue upgrade and comparison.
 
 - Silent NSIS lifecycle passed in a fresh Sandbox. No host install performed. Overall NOT READY pending the interactive RU/EN and DPI/cancel acceptance, live seek/audio/restart/close, privileged ETL and Linux runtime gate.
+
+- Windows seek/audio/resume/close acceptance passed on the current NSIS binary with the owned two-track fixture. Installer interactive acceptance, FileIO and Linux GStreamer gate remain open.
