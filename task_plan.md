@@ -129,3 +129,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 
 - [x] Verify current Flatpak backend socket availability without broadening permissions.
 - [x] Restore preflight exclusion for active source and ignore stale Linux playback preparation results.
+
+- Shared desktop backup metadata bounds and full automated regression complete. QA Flatpak 8dce684 verified, including isolated launch and copied upgrade fixture SQLite preservation. Next performance step: prepare matched clean and migrated synthetic 50/600-card profiles and run compare-profiles.sh under the same XWayland session and geometry. Linux release remains NOT READY pending the GStreamer runtime security gate and native Wayland presentation.

@@ -140,3 +140,5 @@ Consolidated Flatpak 40e4213: 111 Rust tests and seven JS suites passed. Verifie
 Reviewed Desktop bridge, Linux backup limits and statically resolved the Windows dependency graph. Windows poster path validation remains in the Windows handoff scope.
 
 Shared desktop restore bounds both backup JSON documents. Red/green regression and all 10 history tests verified. Build and verify a fresh QA Flatpak from this source, then compare clean and synthetic migrated profiles with matched 50/600-card catalogs. Linux remains NOT READY because of the GNOME runtime GStreamer security gate and native Wayland frame ordering.
+
+QA Flatpak built from 8dce684 and verified in a separate store. BUILD_INFO, SHA256SUMS, build/test logs and the Xvfb profile smoke are under flatpak-qa-8dce684. Full regression passed (113 Rust, 7 JS files). The scroll runner exists; its four matched synthetic input profiles and comparative measurements remain pending. The NTFS mount is unavailable, so the new package and reports are saved on Btrfs.
