@@ -145,3 +145,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Physical KDE profile matrix complete under the same isolated opt-in resolver. No frame p95 difference within pairs. The 600-card timer p95 was 21 ms on both profiles; the single 50-card peak PSS difference is not a reproducible regression claim. Torznab connection-test body limit verified in source and pending inclusion in a future package build.
 
 - Consolidated source c9284e4 bundle and isolated tests complete. Latest 600-card timer p95 23/19 ms with matched history and settings, owned playback backward seek and close pass. Next bounded source-hardening item is the TvMazeProvider response reader. Runtime security and native presentation are still release gates.
+
+- TVmaze fallback and shared catalog JSON cap completed and tested in source. Include the patch in the next package if another QA candidate is commissioned. Keep latest qualified package c9284e4 provenance separate from the source checkpoint. Windows/NSIS acceptance remains separate.

@@ -32,7 +32,7 @@ pub struct Movie {
     pub genres: Vec<String>,
 }
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     // Metadata refresh is an interactive action. A stalled public provider must
     // not hold the whole library sync hostage for a dozen seconds per request.
     agent_with_timeout(Duration::from_secs(5))
@@ -45,7 +45,8 @@ fn agent_with_timeout(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
-fn json(agent: &ureq::Agent, url: &str) -> Result<Value, String> {
+pub(crate) fn json(agent: &ureq::Agent, url: &str) -> Result<Value, String> {
+    const MAX_METADATA_JSON_BYTES: usize = 4 * 1024 * 1024;
     let mut response = agent
         .get(url)
         .header("accept", "application/json")
@@ -56,9 +57,13 @@ fn json(agent: &ureq::Agent, url: &str) -> Result<Value, String> {
     let read_error = response
         .body_mut()
         .as_reader()
+        .take(MAX_METADATA_JSON_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .err()
         .map(|error| error.to_string());
+    if bytes.len() > MAX_METADATA_JSON_BYTES {
+        return Err("Ответ поставщика метаданных превышает 4 МиБ".into());
+    }
     parse_json_body(&bytes, read_error)
 }
 
@@ -1017,6 +1022,52 @@ mod tests {
                 None
             ))
         );
+    }
+
+    #[test]
+    fn metadata_json_bounds_tvmaze_style_responses_without_content_length() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        const LIMIT: usize = 4 * 1024 * 1024;
+        let row = r#"[{"show":{"id":1,"name":"Owned fixture","premiered":"2026-01-01","summary":"<p>Preview</p>","genres":["Drama"],"rating":{"average":7.5}}}]"#;
+        for (status, size, delay_ms, should_succeed) in [
+            ("200 OK", row.len(), 0, true),
+            ("200 OK", LIMIT, 0, true),
+            ("200 OK", LIMIT + 1, 0, false),
+            ("503 Service Unavailable", row.len(), 0, false),
+            ("200 OK", row.len(), 250, false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/search/shows", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut client, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&client);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                write!(client, "HTTP/1.1 {status}\r\nConnection: close\r\n\r\n").unwrap();
+                std::thread::sleep(Duration::from_millis(delay_ms));
+                let mut body = row.to_owned();
+                body.extend(std::iter::repeat_n(' ', size - row.len()));
+                let _ = client.write_all(body.as_bytes());
+            });
+            let timeout = Duration::from_millis(if delay_ms == 0 { 5000 } else { 100 });
+            let result = json(&agent_with_timeout(timeout), &url);
+            server.join().unwrap();
+            assert_eq!(
+                result.is_ok(),
+                should_succeed,
+                "{status}, {size} bytes, {delay_ms} ms delay"
+            );
+            if let Ok(value) = result {
+                assert_eq!(value[0]["show"]["name"], "Owned fixture");
+            }
+        }
     }
 
     #[test]

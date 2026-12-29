@@ -1,8 +1,6 @@
 use super::{MetadataProvider, ProviderRecord};
 use crate::metadata::models::{ImageCandidate, ImageType, MediaType, MetadataSource};
 use serde_json::Value;
-use std::io::Read;
-use std::time::Duration;
 
 pub struct TvMazeProvider;
 
@@ -45,25 +43,11 @@ impl MetadataProvider for TvMazeProvider {
             return Ok(None);
         }
         let (query, wanted_year) = crate::catalog::clean_title(query);
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(5)))
-            .user_agent("PirateCinema-Rust metadata")
-            .build()
-            .into();
-        let mut response = agent
-            .get(format!(
-                "https://api.tvmaze.com/search/shows?q={}",
-                url_encode(&query)
-            ))
-            .call()
-            .map_err(|error| error.to_string())?;
-        let mut body = String::new();
-        response
-            .body_mut()
-            .as_reader()
-            .read_to_string(&mut body)
-            .map_err(|error| error.to_string())?;
-        let value: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
+        let url = format!(
+            "https://api.tvmaze.com/search/shows?q={}",
+            url_encode(&query)
+        );
+        let value = crate::catalog::json(&crate::catalog::agent(), &url)?;
         let Some(show) = value.as_array().and_then(|rows| {
             rows.iter()
                 .filter_map(|row| row.get("show"))
