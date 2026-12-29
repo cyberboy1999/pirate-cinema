@@ -27,7 +27,7 @@ Windows-установщик включает FFmpeg и Visual C++ Runtime. Torr
 
 Стабильный Desktop доступен на странице [последнего релиза](https://github.com/cyberboy1999/pirate-cinema/releases/latest). Для Windows x64 выберите NSIS-установщик, для Linux x86_64 — AppImage. Сверить файлы можно по опубликованному `SHA256SUMS`.
 
-В локальном кандидате **1.0.2** поиск RuTor разрешает добавление раздач сразу после появления результатов, пока описание и постер ещё загружаются. FX-Torrent использует общий лимит медиабуферов до 1536 МиБ. Linux загружает локальные постеры по мере появления карточек и сохраняет путь WebKitGTK через DMA-BUF на нативном Wayland. Для Linux также подготовлен Flatpak x86_64 с GNOME Platform 50 и порталом импорта резервной копии. [Установка и перенос профиля](packaging/flatpak/README.md).
+В локальном кандидате **1.0.2** поиск RuTor разрешает добавление раздач сразу после появления результатов, пока описание и постер ещё загружаются. FX-Torrent использует общий лимит медиабуферов до 1536 МиБ. Linux загружает локальные постеры по мере появления карточек. Для Flatpak x86_64 с GNOME Platform 50 проверен режим совместимости XWayland. Исправление порядка видеокадров на нативном Wayland перенесено на следующий релиз. [Установка, запуск XWayland и перенос профиля](packaging/flatpak/README.md).
 
 ## Состав проекта
 
@@ -146,7 +146,7 @@ cargo build --manifest-path desktop-rust/Cargo.toml --release --bin pirate-cinem
 
 Get the stable desktop build from the [latest release](https://github.com/cyberboy1999/pirate-cinema/releases/latest). Choose the NSIS installer for Windows x64 or the AppImage for Linux x86_64. Verify the files against the published `SHA256SUMS`.
 
-In the local **1.0.2 candidate**, RuTor results become actionable while descriptions and posters load in the background. FX-Torrent uses a shared media buffer budget of up to 1536 MiB. On Linux, cached posters load as cards come into view, and native Wayland retains the WebKitGTK DMA-BUF path. The Linux candidate also includes an x86_64 Flatpak with GNOME Platform 50 and portal-based backup import. [Installation and profile transfer](packaging/flatpak/README.md).
+In the local **1.0.2 candidate**, RuTor results become actionable while descriptions and posters load in the background. FX-Torrent uses a shared media buffer budget of up to 1536 MiB. On Linux, cached posters load as cards come into view. XWayland is the tested compatibility mode for the x86_64 Flatpak with GNOME Platform 50. Native Wayland video frame ordering is deferred to the next release. [Installation, XWayland launch and profile transfer](packaging/flatpak/README.md).
 
 Pirate Cinema is a local-first media application built with Rust and Dioxus. The desktop app searches a local index or Torznab, downloads the selected file through embedded FX-Torrent, and plays an FFmpeg-generated HLS stream with ArtPlayer. The library and per-file history stay in local SQLite.
 
