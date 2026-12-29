@@ -487,6 +487,17 @@ impl Server {
 /// Bounded look-ahead: prioritize the playback piece plus a small number of
 /// following pieces so FX-Torrent can fill in parallel between its 1s ticks.
 const PREFETCH_PIECES: usize = 8;
+const PREFETCH_TARGET_BYTES: usize = 4 * MIB;
+const MAX_PREFETCH_PIECES: usize = 32;
+
+fn prefetch_window(limit: usize, piece_size: usize) -> usize {
+    let piece_size = piece_size.max(1);
+    let max_pieces = (limit / piece_size).max(1);
+    let desired = PREFETCH_TARGET_BYTES
+        .div_ceil(piece_size)
+        .clamp(PREFETCH_PIECES, MAX_PREFETCH_PIECES);
+    desired.min((max_pieces / 2).max(1))
+}
 
 struct Fetcher {
     torrent: Torrent,
@@ -504,8 +515,7 @@ impl Fetcher {
     }
 
     fn window_pieces(&self) -> usize {
-        let max_pieces = (self.ram.limit / self.ram.piece_size.max(1)).max(1);
-        PREFETCH_PIECES.min((max_pieces / 2).max(1))
+        prefetch_window(self.ram.limit, self.ram.piece_size)
     }
 
     /// Evicts up to `need_free` bytes of our oldest completed pages. Returns
@@ -1087,6 +1097,14 @@ async fn start(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn small_piece_prefetch_aims_for_four_mib_within_half_the_stream_budget() {
+        assert_eq!(super::prefetch_window(16 * super::MIB, 128 * 1024), 32);
+        assert_eq!(super::prefetch_window(2 * super::MIB, 128 * 1024), 8);
+        assert_eq!(super::prefetch_window(16 * super::MIB, super::MIB), 8);
+        assert_eq!(super::prefetch_window(128 * 1024, 128 * 1024), 1);
+    }
+
     use super::*;
     use fx_torrent::operation::FileValidationOperation;
     use fx_torrent::peer::TcpPeerDiscovery;
