@@ -170,3 +170,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Verified archive SHA and the handoff manifest, fetched local bundle into refs/handoff/linux-9a7a3df and fast-forwarded the clean Windows checkout. Added Windows poster and restore checks plus localized NSIS pages and artwork. Kept Windows upgrades bound to the registered folder after review. Windows Cargo uses a new locked registry cache on Z: because the inherited vendor does not contain rusqlite 0.41.1.
 
 - Current Windows NSIS built and SHA verified. Preserved isolated playback and guest evidence. New Sandbox session started and connected through official CLI to continue upgrade and comparison.
+
+- Silent NSIS lifecycle passed in a fresh Sandbox. No host install performed. Overall NOT READY pending the interactive RU/EN and DPI/cancel acceptance, live seek/audio/restart/close, privileged ETL and Linux runtime gate.
