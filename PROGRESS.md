@@ -177,4 +177,4 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 
 - Fixed confirmed NSIS source encoding mismatch and built a separately hashed installer in ../rc-102-utf8-artifacts. Preserved previous artifact.
 
-- Prepared evergreen RU/EN README locally. Proposed GitHub About for separate publication: Local-first media library and player for Windows and Linux, built with Rust and Dioxus. Embedded FX-Torrent with RAM-bounded streaming, FFmpeg HLS, ArtPlayer, SQLite, metadata search and a LAN remote. Separate Android edition. Public metadata was not changed.
+- Prepared evergreen RU/EN README locally. Proposed GitHub About for separate publication: Local-first media library and player for Windows and Linux, built with Rust and Dioxus. Embedded FX-Torrent with RAM-bounded streaming, FFmpeg HLS, ArtPlayer, SQLite, metadata search and a LAN remote. Public metadata was not changed.

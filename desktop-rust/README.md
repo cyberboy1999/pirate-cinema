@@ -1,27 +1,37 @@
 # Pirate Cinema Desktop
 
-This directory contains the production Rust desktop application. Dioxus Desktop renders the interface; the backend includes the embedded `librqbit` engine, the local FFmpeg/HLS bridge, SQLite history, metadata cache, backup/restore, updater, and tray integration. There is no Electron, Node.js, React, MPV, or TorrServer runtime in this build.
+The Windows and Linux application uses Rust and Dioxus Desktop, embedded FX-Torrent, and ArtPlayer with hls.js. FX-Torrent serves the selected file over a read-only loopback HTTP Range endpoint. FFmpeg prepares HLS in memory. Torrent pieces and HLS share a media-buffer budget of up to 1536 MiB across active sessions. A seek can request an evicted piece again. Closing playback releases its buffers and stops FFmpeg. **Save file** explicitly writes the original video to a folder you choose.
 
-## Development
+SQLite holds the library, torrent metadata and per-file viewing history. Settings and cached artwork stay in the local profile. Public metadata providers and an optional Torznab service support discovery. The LAN remote pairs with the active player through a QR code and a revocable token on a trusted network.
+
+## Build and test
+
+Run from the repository root with Rust stable and the [platform dependencies](../README.md#installation). The [release workflow](../.github/workflows/release.yml) records the Windows toolchain and Linux development packages. Add `--offline` to Cargo checks once the locked dependencies are available locally.
 
 ```sh
-cargo test --manifest-path desktop-rust/Cargo.toml --all-targets
-cargo clippy --manifest-path desktop-rust/Cargo.toml --all-targets -- -D warnings
-cargo run --manifest-path desktop-rust/Cargo.toml --bin pirate-cinema
-cargo build --manifest-path desktop-rust/Cargo.toml --release --bin pirate-cinema
+cargo fmt --manifest-path desktop-rust/Cargo.toml -- --check
+cargo test --locked --manifest-path desktop-rust/Cargo.toml --all-targets --all-features
+cargo clippy --locked --manifest-path desktop-rust/Cargo.toml --all-targets --all-features -- -D warnings
+cargo run --locked --manifest-path desktop-rust/Cargo.toml --bin pirate-cinema
+cargo build --locked --release --manifest-path desktop-rust/Cargo.toml --bin pirate-cinema
 ```
 
-Windows packaging uses `installer.nsi`. Its stage must contain `pirate-cinema.exe`, `ffmpeg/ffmpeg.exe`, `vc_redist.x64.exe`, `README.md`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`. The release workflow restores the checksum-verified FFmpeg binary and the official Visual C++ Runtime before packaging. Generated packages belong in `local-builds/` and must not be committed.
+For the large Range test, set `PC_FX_LARGE_FIXTURE` to an absolute path to your own MP4 larger than 1536 MiB. Set `PC_FX_TWO_SESSIONS=1` to exercise two sessions under the same budget.
 
-Linux packaging uses `packaging/build-appimage.sh` with checksum-pinned `linuxdeploy` and `appimagetool`. The AppImage deliberately uses the host distribution's FFmpeg, GTK3, and WebKitGTK 4.1 stack; install the dependencies listed on the repository landing page.
+```sh
+cargo test --locked --manifest-path desktop-rust/Cargo.toml --lib fx_stream::tests::large_owned_fixture_streams_and_refetches_evicted_bytes -- --exact --ignored --nocapture
+```
 
-## Data and migration
+## Packaging
 
-The production Windows profile is `%LOCALAPPDATA%\Pirate Cinema`. On first launch, 0.6.0 imports data non-destructively from:
+- **Windows NSIS.** Stage `pirate-cinema.exe`, `ffmpeg/ffmpeg.exe`, `vc_redist.x64.exe`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and `FX-Torrent-LICENSE` from `patches/fx-torrent/LICENSE`. Use the checksums in the release workflow for FFmpeg, VC++ Runtime and NSIS. Run `python scripts/check_nsis_locale.py <path-to-makensis>` before invoking `installer.nsi`; the workflow shows its required `/D` arguments. Test installation and updates in an isolated Windows Sandbox.
+- **Linux AppImage.** Use `packaging/build-appimage.sh` with the checksum-pinned `linuxdeploy`, GTK plugin and `appimagetool` from the release workflow. The package uses the host FFmpeg, GTK3, WebKitGTK 4.1 and GStreamer codecs.
+- **Linux Flatpak.** See the [local packaging and XWayland QA guide](../packaging/flatpak/README.md).
 
-- `%APPDATA%\pirate-cinema-desktop` (Electron 0.5.8);
-- `%LOCALAPPDATA%\Pirate Cinema Rust` (the retired Rust prototype).
+Keep installers, build output and runtime profiles outside Git.
 
-The migration imports per-file history and metadata, preferences, cached posters, and the local search index. Source files are never modified. A marker makes the import idempotent. `PIRATE_CINEMA_DATA_DIR`, `PIRATE_CINEMA_ELECTRON_PROFILE`, and `PIRATE_CINEMA_PROTOTYPE_PROFILE` are test-only path overrides used by isolated installation checks.
+## Profile and migration
 
-The embedded engine keeps torrent metadata under `%LOCALAPPDATA%\Pirate Cinema\rqbit`. Downloaded video pieces are a disposable playback buffer: closing playback stops the stream, FFmpeg, and torrent activity, then removes the disk buffer. A later launch clears leftovers from an abnormal termination. The library and per-file history remain in local SQLite and are never uploaded.
+Windows uses `%LOCALAPPDATA%\Pirate Cinema`. Linux uses `$XDG_DATA_HOME/Pirate Cinema` or `~/.local/share/Pirate Cinema` when `XDG_DATA_HOME` is unset. An existing `portable-data` directory beside the executable selects a portable profile. Use `PIRATE_CINEMA_DATA_DIR` to point test runs at a separate profile.
+
+First-run migration imports supported data from the earlier Electron and Rust profiles without modifying the source files. A marker prevents repeated imports. `PIRATE_CINEMA_ELECTRON_PROFILE` and `PIRATE_CINEMA_PROTOTYPE_PROFILE` let migration tests supply fixture paths. Existing `rqbit` data remains available for legacy migration and the local search index. The FX-Torrent playback buffer lives in memory.

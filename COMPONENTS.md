@@ -1,4 +1,4 @@
-# Состав Pirate Cinema Desktop 0.8.1
+# Состав Pirate Cinema Desktop
 
 ## Архитектура
 

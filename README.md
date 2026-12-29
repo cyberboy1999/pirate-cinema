@@ -132,13 +132,7 @@ chmod +x Pirate-Cinema-*-x86_64.AppImage
 
 ## Сборка из исходного кода
 
-Установите стабильный Rust toolchain и системные зависимости Dioxus Desktop, затем выполните:
-
-```sh
-cargo test --manifest-path desktop-rust/Cargo.toml
-cargo clippy --manifest-path desktop-rust/Cargo.toml --all-targets -- -D warnings
-cargo build --manifest-path desktop-rust/Cargo.toml --release --bin pirate-cinema
-```
+См. [сборку, тесты и упаковку настольного приложения](desktop-rust/README.md).
 
 Сторонние компоненты и лицензии перечислены в [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
@@ -254,11 +248,7 @@ The embedded FX-Torrent engine exposes only an ephemeral read-only HTTP port on 
 
 ### Development
 
-```sh
-cargo test --manifest-path desktop-rust/Cargo.toml
-cargo clippy --manifest-path desktop-rust/Cargo.toml --all-targets -- -D warnings
-cargo build --manifest-path desktop-rust/Cargo.toml --release --bin pirate-cinema
-```
+See [desktop build, test and packaging instructions](desktop-rust/README.md).
 
 Third-party components and licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
