@@ -174,3 +174,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Silent NSIS lifecycle passed in a fresh Sandbox. No host install performed. Overall NOT READY pending the interactive RU/EN and DPI/cancel acceptance, live seek/audio/restart/close, privileged ETL and Linux runtime gate.
 
 - Windows seek/audio/resume/close acceptance passed on the current NSIS binary with the owned two-track fixture. Installer interactive acceptance, FileIO and Linux GStreamer gate remain open.
+
+- Fixed confirmed NSIS source encoding mismatch and built a separately hashed installer in ../rc-102-utf8-artifacts. Preserved previous artifact.
