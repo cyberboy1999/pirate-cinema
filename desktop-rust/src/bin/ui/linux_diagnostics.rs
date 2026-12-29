@@ -68,8 +68,10 @@ pub(super) async fn sample_ui() {
         "const autoScroll = {auto_scroll};\n{}",
         include_str!("../../../assets/linux-diagnostics.js")
     );
+    event("ui_eval_started", serde_json::json!({}));
     let mut eval = document::eval(&script);
     while let Ok(sample) = eval.recv::<serde_json::Value>().await {
         event("webview_timing", sample);
     }
+    event("ui_eval_closed", serde_json::json!({}));
 }

@@ -223,15 +223,16 @@ fn main() {
         // Dioxus 0.7.10's fallback disables WebKitGTK's DMA-BUF renderer.
         // Keep that fallback for X11, including an explicit XWayland launch.
         let use_fallback = !event_loop.is_wayland();
-        let config = config
+        config
             .with_event_loop(event_loop)
             .with_navigation_handler(|_| false)
-            .with_disable_dma_buf_on_wayland(use_fallback);
-        if use_fallback {
-            config
-        } else {
-            config.with_on_window(|window, _| compact_wayland_header(&window))
-        }
+            .with_disable_dma_buf_on_wayland(use_fallback)
+            .with_on_window(move |window, _| {
+                linux_diagnostics::event("native_window_created", serde_json::json!({}));
+                if !use_fallback {
+                    compact_wayland_header(&window);
+                }
+            })
     };
     dioxus::LaunchBuilder::desktop()
         .with_cfg(config)
@@ -293,6 +294,8 @@ fn compact_wayland_header(window: &dioxus::desktop::tao::window::Window) {
 
 #[component]
 fn App() -> Element {
+    #[cfg(target_os = "linux")]
+    use_hook(|| linux_diagnostics::event("app_render_started", serde_json::json!({})));
     #[cfg(target_os = "linux")]
     use_future(linux_diagnostics::sample_ui);
     #[cfg(target_os = "linux")]
