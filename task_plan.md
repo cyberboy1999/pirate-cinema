@@ -166,6 +166,8 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 | Windows interactive installer | Open `profile/rc-102-components-check.wsb`, choose RU then EN in separate launches, inspect Components and cancel before Install; use current guest scale and record it | Latest layout, English, cancel and additional DPI pending |
 | System-drive media file I/O | WPR returned `0x80070005`; no full FileIO trace for this build | Pending |
 | Linux Flatpak x86_64 | QA source `a282a3f`; SHA-256 `9c26698a6ef66a08cebcd9fc38e67cdaadfcf16ce710f6417cc7f0a684e8a1cf`; physical XWayland QA retained | Runtime gate open |
-| Linux AppImage | WSL startup artifact from `62622a2`, SHA-256 `58aee3739a18841682a5355a7f6b408aeb48ac3c1ef2ff79b6ced211c5c95488` | Earlier QA artifact; not a current release build |
+| Linux AppImage | Current WSL build from `b13afd5`, SHA-256 `ea6f82684dbc65b281dc939cf060701cc9a4e9f58143a3c035cc950adfff6e99` | QA only; Xvfb launch passed; host runtime gate pending |
 
 Recheck the signed Flathub ref and both patches when GNOME Platform 50 changes. Build final Linux artifacts against verified dependencies and confirm the local entry point in WSL. Native Wayland is deferred. Combined release remains NOT READY.
+
+- Current Linux QA build from b13afd5: ../rc-102-final-linux-build.log, package output ../rc-102-current-linux-artifacts. Launch checks are deferred at the owner's request while gaming. After the owner allows windows, the minimal Windows check remains opening ../rc-102-components-check.wsb, inspecting the full-width RU/EN components and cancelling before Install. Do not mix host distro plugins into GNOME Platform.
