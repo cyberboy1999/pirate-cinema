@@ -20,6 +20,7 @@ Name "Pirate Cinema ${APP_VERSION}"
 OutFile "${APP_OUTPUT}"
 InstallDir "$PROGRAMFILES64\Pirate Cinema"
 RequestExecutionLevel admin
+Var PreviousInstallDir
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 ShowInstDetails nevershow
@@ -43,6 +44,7 @@ VIAddVersionKey "LegalCopyright" "Pirate Cinema contributors"
 !define MUI_LANGDLL_INFO "Choose the installer language / Выберите язык установщика."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipUpgradeDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -66,13 +68,17 @@ Function .onInit
     MessageBox MB_OK|MB_ICONSTOP "Pirate Cinema requires 64-bit Windows."
     Abort
   ${EndIf}
-  ${If} $INSTDIR == "$PROGRAMFILES64\Pirate Cinema"
-    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PirateCinema" "InstallLocation"
-    ${If} $0 != ""
-      StrCpy $INSTDIR $0
-    ${EndIf}
+  ReadRegStr $PreviousInstallDir HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PirateCinema" "InstallLocation"
+  ${If} $PreviousInstallDir != ""
+    StrCpy $INSTDIR $PreviousInstallDir
   ${EndIf}
   !insertmacro MUI_LANGDLL_DISPLAY
+FunctionEnd
+
+Function SkipUpgradeDirectory
+  ${If} $PreviousInstallDir != ""
+    Abort
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit
@@ -85,10 +91,10 @@ Section "$(AppComponent)" SEC_APP
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM pirate-cinema.exe /T /F'
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "Pirate Cinema.exe" /T /F'
   Sleep 700
-  IfFileExists "$INSTDIR\Uninstall Pirate Cinema.exe" uninstall_old continue_install
-  uninstall_old:
-    ExecWait '"$INSTDIR\Uninstall Pirate Cinema.exe" /S _?=$INSTDIR'
-  continue_install:
+  ${If} $PreviousInstallDir != ""
+    Delete "$DESKTOP\Pirate Cinema.lnk"
+    Delete "$SMPROGRAMS\Pirate Cinema.lnk"
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File "${APP_SOURCE}\pirate-cinema.exe"
   File "${APP_SOURCE}\README.md"
