@@ -74,6 +74,21 @@ struct Shared {
     status: Mutex<RemoteStatus>,
 }
 
+const MAX_PENDING_COMMANDS: usize = 64;
+
+impl Shared {
+    fn enqueue(&self, command: RemoteCommand) -> bool {
+        let Ok(mut commands) = self.commands.lock() else {
+            return false;
+        };
+        if commands.len() >= MAX_PENDING_COMMANDS {
+            return false;
+        }
+        commands.push(command);
+        true
+    }
+}
+
 struct Service {
     info: RemoteInfo,
     stop: Arc<AtomicBool>,
@@ -318,7 +333,15 @@ fn lan_ip() -> String {
 }
 
 fn handle(mut stream: TcpStream, token: &str, shared: &Shared) {
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    if stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .is_err()
+        || stream
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .is_err()
+    {
+        return;
+    }
     let Ok(input) = read_request(&mut stream) else {
         return;
     };
@@ -371,10 +394,11 @@ fn handle(mut stream: TcpStream, token: &str, shared: &Shared) {
         let body = request.split("\r\n\r\n").nth(1).unwrap_or("");
         match serde_json::from_str::<RemoteCommand>(body) {
             Ok(command) => {
-                if let Ok(mut commands) = shared.commands.lock() {
-                    commands.push(command);
+                if shared.enqueue(command) {
+                    respond(&mut stream, 204, "text/plain", "");
+                } else {
+                    respond(&mut stream, 503, "text/plain", "command queue unavailable");
                 }
-                respond(&mut stream, 204, "text/plain", "");
             }
             Err(_) => respond(&mut stream, 400, "text/plain", "bad command"),
         }
@@ -436,6 +460,8 @@ fn respond_bytes(stream: &mut TcpStream, status: u16, content_type: &str, body: 
         "No Content"
     } else if status == 400 {
         "Bad Request"
+    } else if status == 503 {
+        "Service Unavailable"
     } else {
         "Not Found"
     };
@@ -460,6 +486,23 @@ const token='__TOKEN__',api=`/api/${token}/`,fmt=n=>{n=Math.max(0,Number(n)||0);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_commands_are_bounded_and_resume_after_drain() {
+        let shared = Shared {
+            commands: Mutex::new(Vec::new()),
+            status: Mutex::new(RemoteStatus::default()),
+        };
+        for _ in 0..MAX_PENDING_COMMANDS {
+            assert!(shared.enqueue(RemoteCommand::Toggle));
+        }
+        assert!(!shared.enqueue(RemoteCommand::Toggle));
+        let mut pending = shared.commands.lock().unwrap();
+        assert_eq!(pending.len(), MAX_PENDING_COMMANDS);
+        pending.clear();
+        drop(pending);
+        assert!(shared.enqueue(RemoteCommand::Toggle));
+    }
 
     #[test]
     fn command_parser_rejects_unknown_actions() {
