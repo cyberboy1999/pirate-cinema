@@ -182,3 +182,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Current AppImage QA artifact and provenance are in ../rc-102-current-linux-artifacts. Verified Arch host option and Ubuntu candidate metadata without changing installed packages. Overall NOT READY.
 
 - Current AppImage passed isolated Xvfb startup in Ubuntu WSL. Physical XWayland QA and the separate GStreamer runtime gate are unchanged.
+
+- Final NSIS RU/EN full-width Components and pre-install cancel observed in Sandbox. Scoped Windows playback storage review completed; system drive FileIO remains unverified. Overall release NOT READY pending remaining FileIO/DPI and Linux runtime gate.

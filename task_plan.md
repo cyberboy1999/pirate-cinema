@@ -163,7 +163,7 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 | Windows NSIS x64 | Installer source `716b151`, app `11a8129`; SHA-256 `cb51992eb0eaef06f709944e04a5bb4d548a291f114ea151c6f8023da33f816f` | Built and verified |
 | Windows runtime | 105 Rust and seven JS suites, 1.77 GiB dual Range peak 1441.5 MiB, owned ArtPlayer seek/audio/resume and normal exit | Passed |
 | Windows profile | Sandbox upgrade and uninstall preserved populated synthetic profile; Russian clean install observed on previous UTF-8 installer | Passed on those packages |
-| Windows interactive installer | Open `profile/rc-102-components-check.wsb`, choose RU then EN in separate launches, inspect Components and cancel before Install; use current guest scale and record it | Latest layout, English, cancel and additional DPI pending |
+| Windows interactive installer | Open `profile/rc-102-components-check.wsb`, choose RU then EN in separate launches, inspect Components and cancel before Install; use current guest scale and record it | RU/EN and cancel passed at observed 2032×1142; other DPI not tested |
 | System-drive media file I/O | WPR returned `0x80070005`; no full FileIO trace for this build | Pending |
 | Linux Flatpak x86_64 | QA source `a282a3f`; SHA-256 `9c26698a6ef66a08cebcd9fc38e67cdaadfcf16ce710f6417cc7f0a684e8a1cf`; physical XWayland QA retained | Runtime gate open |
 | Linux AppImage | Current WSL build from `b13afd5`, SHA-256 `ea6f82684dbc65b281dc939cf060701cc9a4e9f58143a3c035cc950adfff6e99` | QA only; Xvfb launch passed; host runtime gate pending |
