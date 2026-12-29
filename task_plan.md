@@ -135,3 +135,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Private Xvfb 50/600 comparison complete. Real KDE XWayland QA window was focused but white before UI timing. Next safe diagnostic: opt-in native window/App startup markers with same package inputs and matched Xvfb control. The prior manifest-network comparison was declined by automatic review; do not broaden access to work around it.
 
 - Opt-in startup markers and matched control complete. Real KDE runs App's initial hook but does not reach the diagnostic future within 15 seconds. Next investigation is a bounded tray-return/App-render return observation and a QA-only bypass only if the tray boundary implicates it. No sandbox widening, no release readiness change.
+
+- Tray and root render return markers rule out synchronous tray construction in the isolated KDE reproduction. Next diagnostic should separate Dioxus initial edits delivery/flush from event-loop polling. Keep loopback-only, omit credentials from logs, and retain stock tray behavior.
