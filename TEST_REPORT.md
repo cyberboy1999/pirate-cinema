@@ -456,3 +456,7 @@ The owner closed session `x11.To4vCCPA` and accepted the shortened exercise. Lau
 LAN remote queue and writes were bounded in source. Five local tests passed. No refresh of the accepted QA Flatpak was built for these changes.
 
 HLS session identifiers and Torznab direct-download policy hardened in source. Six focused tests passed. Packaged playback and the remaining WebView/IPC and dependency review are open.
+
+## Security-hardening Flatpak checkpoint
+
+Built source 86c5a76 into a separate GNOME Platform 50 bundle. SHA256: c2e9ce811d41e26ff31fdc8d640a6f2bafe7fa3f390885f3d97d2587af247477. Verified installed OSTree: e9ffc9d5c2eb4f8e52719c3d5036ea1dd34019895e10be9a8197b508237c5f41. The 34-second isolated XWayland smoke opened the owned fixture, reached playback, and passed SQLite integrity in x11.Aw3ppAi9. Neither app.log nor events.jsonl contained an HLS capability URL in that short run. External navigation, decoder failures, actual rendered frame order, the complete advisory scan and Windows acceptance were outside this test. Linux remains NOT READY for release.

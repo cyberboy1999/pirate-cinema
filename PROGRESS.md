@@ -116,3 +116,5 @@ Owner accepted a shortened XWayland test (290.55 s process duration). Slow start
 Checkpoint for Windows handoff: LAN remote hardening tested locally. Full security review and Windows NSIS acceptance remain open.
 
 Local media and Torznab URL audit checkpoint saved. No rebuilt package yet.
+
+Security candidate 86c5a76 built and passed short isolated XWayland playback and SQLite. No HLS capability URL was present in the two sampled logs.
