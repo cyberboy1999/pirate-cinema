@@ -462,3 +462,7 @@ HLS session identifiers and Torznab direct-download policy hardened in source. S
 Built source 86c5a76 into a separate GNOME Platform 50 bundle. SHA256: c2e9ce811d41e26ff31fdc8d640a6f2bafe7fa3f390885f3d97d2587af247477. Verified installed OSTree: e9ffc9d5c2eb4f8e52719c3d5036ea1dd34019895e10be9a8197b508237c5f41. The 34-second isolated XWayland smoke opened the owned fixture, reached playback, and passed SQLite integrity in x11.Aw3ppAi9. Neither app.log nor events.jsonl contained an HLS capability URL in that short run. External navigation, decoder failures, actual rendered frame order, the complete advisory scan and Windows acceptance were outside this test. Linux remains NOT READY for release.
 
 Dependency update: offline Desktop cargo check passed. Seven Torznab tests, nine history tests and one Linux profile test passed. The new dependency revisions are source-only until the next Flatpak build.
+
+## Dependency-refresh QA bundle
+
+Flatpak facc1e1 SHA256: bb8cfb062ff548f0d9324820480924b5c10bee02c812ef2414053ed4c3b77594. Installed OSTree: 9c9c2b02c665e62e18310f851f645bcca94e528e80952aa4395588715016d222. All 108 non-ignored Rust tests and seven JS suites passed. Packaged Xvfb test gui-rutor.joxTbnDF found one local release and confirmed both add notices and one SQLite row. XWayland session x11.5ULIGion reached playback with the owned fixture and passed SQLite integrity. This smoke did not measure long-duration stability or presentation frame ordering. Release remains NOT READY because runtime media advisories and native Wayland remain open.
