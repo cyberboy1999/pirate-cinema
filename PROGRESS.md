@@ -130,3 +130,5 @@ FX startup on the owned long fixture improved from 19.927 s to 14.743 s in the c
 Verified KDE frame geometry and the startup Flatpak from 4711c1e. Packaged Watch-to-playing was 15.377 s, Range 206 and backward seek passed. No app frame style changes.
 
 LAN remote revocation implemented without changing the existing QR/HTTP protocol. Local duplicate report automation paused.
+
+Pinned seven upstream GitHub Actions references and narrowed release token write access to publication jobs.
