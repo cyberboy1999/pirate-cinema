@@ -198,3 +198,5 @@ Imported the Windows QA handoff on Btrfs and verified current AppImage playback 
 Follow-up AppRun smoke confirmed host GStreamer and videoparsersbad mapped during owned playback, then normal exit on WM_DELETE_WINDOW with intact SQLite. Added a checksum-specific AppRun fallback to the morning acceptance instructions. Physical KDE acceptance and the Flatpak runtime gate remain open.
 
 Verified playback history restoration in isolated AppRun: resumed at saved 4 seconds, then exited normally and saved 8/18 seconds. Morning KDE acceptance and the Flatpak runtime gate remain open.
+
+Current AppImage HTTP Range/206 passed at start, midpoint and end of the owned fixture; no buffer code changed.
