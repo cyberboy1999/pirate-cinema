@@ -134,3 +134,5 @@ LAN remote revocation implemented without changing the existing QR/HTTP protocol
 Pinned seven upstream GitHub Actions references and narrowed release token write access to publication jobs.
 
 Verified default Flatpak Wayland-only socket exposure, kept explicit per-run XWayland. Fixed stale Linux preparation epochs and restored preflight source tracking with opaque HLS URLs; targeted unit and owned loopback checks passed.
+
+Consolidated Flatpak 40e4213: 111 Rust tests and seven JS suites passed. Verified real XWayland playback, package GUI audio/bidirectional seeks and revocation, and owned A/B backend cancellation. Linux NOT READY.
