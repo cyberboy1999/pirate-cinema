@@ -176,3 +176,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Windows seek/audio/resume/close acceptance passed on the current NSIS binary with the owned two-track fixture. Installer interactive acceptance, FileIO and Linux GStreamer gate remain open.
 
 - Fixed confirmed NSIS source encoding mismatch and built a separately hashed installer in ../rc-102-utf8-artifacts. Preserved previous artifact.
+
+- Prepared evergreen RU/EN README locally. Proposed GitHub About for separate publication: Local-first media library and player for Windows and Linux, built with Rust and Dioxus. Embedded FX-Torrent with RAM-bounded streaming, FFmpeg HLS, ArtPlayer, SQLite, metadata search and a LAN remote. Separate Android edition. Public metadata was not changed.
