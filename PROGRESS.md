@@ -202,3 +202,5 @@ Verified playback history restoration in isolated AppRun: resumed at saved 4 sec
 Current AppImage HTTP Range/206 passed at start, midpoint and end of the owned fixture; no buffer code changed.
 
 Verified private Xvfb pointer seek in both directions, track 2 selection and fullscreen enter/exit requests on the current AppImage. Physical KDE and audible playback remain unverified.
+
+Current AppImage 600-card private Xvfb scroll passed with frame p95 22 ms and matching profile data. Physical KDE and patched Flatpak runtime remain outstanding.
