@@ -137,3 +137,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Opt-in startup markers and matched control complete. Real KDE runs App's initial hook but does not reach the diagnostic future within 15 seconds. Next investigation is a bounded tray-return/App-render return observation and a QA-only bypass only if the tray boundary implicates it. No sandbox widening, no release readiness change.
 
 - Tray and root render return markers rule out synchronous tray construction in the isolated KDE reproduction. Next diagnostic should separate Dioxus initial edits delivery/flush from event-loop polling. Keep loopback-only, omit credentials from logs, and retain stock tray behavior.
+
+- Matched loopback socket observation complete. The next distinguishing check is a sanitized browser WebSocket outcome or network-process resolver result in the current sandbox, with no URL/session token collection and no proxy or network changes outside the QA process.
