@@ -523,3 +523,16 @@ QA Flatpak source 8dce684, OSTree 8168a5ceeccc91ae7a5706cfb80f215f2ae2ab336cdb20
 The catalog comparison fixtures contain only owned synthetic titles and identical settings. Each 50/600-card pair has a fresh catalog and a legacy-history variant seeded using the media schema at 21635d0 with synthetic 6/18-second positions. This models a carried-over history at startup and does not exercise the native chooser. The first 20-second XWayland run on the fresh 50-card catalog recorded Rust startup and WebKit processes, but no first-frame or scroll timing event. SQLite integrity was OK with all 50 rows. Sampled tree peaks were 420.4 MiB RSS and 289.1 MiB available PSS before any instrumented scroll. The runner stopped at that failed prerequisite, so there is no matched p95 or memory comparison. Host xvfb-run is unavailable; the earlier isolated Debian Xvfb launch smoke still stands. Logs and fixtures are under flatpak-qa-8dce684.
 
 Scroll harness follow-up on source 8dce684. In the actual KDE session, normalizing GDK/WebKit environment to the working QA launcher produced a visible 1440 × 900 XWayland window. The journal received Rust startup but no WebKit first-frame or batch event in 20 seconds. The collector already precreates its append-only journal, so the file requirement does not explain that run. It did explain an initial private control with no journal. With precreated journals in the private Debian Xvfb control, the same bundle and 50-card profile emitted first-frame and actual scroll events both with and without --xwayland, including with Flatpak --unshare=network. This narrows the failing condition to the live launch environment; it does not identify the exact mechanism or establish a real-session p95. No 600-card run or package rebuild. Evidence: flatpak-qa-8dce684/scroll-pair-mapped and xvfb-renderer.azAMYhQB.
+
+### Private Xvfb profile comparison
+
+Same QA Flatpak 8dce684, fixed 1600 × 1000 Xvfb screen, explicit X11 fallback and no external network. One run per row below, with a new PID namespace per run. Frame and timer percentiles use only batches with actual scroll events. RSS and PSS peaks cover the app and WebKit processes, sampled approximately twice per second.
+
+| Profile | Scroll events | Frame p95 ms (n) | UI timer p95 ms | Peak RSS MiB | Peak PSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| clean-50 | 421 | 20.0 (505) | 19.0 | 446.4 | 320.1 |
+| migrated-50 | 418 | 21.0 (503) | 15.0 | 445.4 | 318.9 |
+| clean-600 | 374 | 23.0 (460) | 19.0 | 494.7 | 369.3 |
+| migrated-600 | 384 | 22.0 (471) | 15.0 | 494.6 | 368.2 |
+
+SQLite integrity, catalog counts, synthetic 6/18-second positions and settings passed in all four copies. The legacy-history fixture models carried-over data at startup. The first shared-PID run independently gave frame p95 20/20 ms and 22/22 ms; discard its memory comparison because earlier WebKit processes remained alive. Final logs: xvfb-profile-isolated.7YKyOCL2. This is diagnostic Xvfb evidence, with live KDE scroll and native video presentation still unresolved.
