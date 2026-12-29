@@ -17,17 +17,17 @@ Android: [Releases](https://github.com/cyberboy1999/pirate-cinema-android/releas
 
 **Русский** · [English](#english)
 
-![Главный экран Pirate Cinema Desktop 0.9.1 — актуальный интерфейс](docs/images/pirate-cinema-desktop-0.9.1.png)
+![Главный экран Pirate Cinema Desktop с каталогом Cinemeta](docs/images/pirate-cinema-desktop-0.9.1.png)
 
-Desktop 0.9.1 · Чистый профиль с публичным каталогом Cinemeta, без личной медиатеки и истории. / Clean profile with the public Cinemeta catalog, without a personal library or viewing history.
+Чистый профиль с публичным каталогом Cinemeta. / A clean profile showing the public Cinemeta catalog.
 
-Pirate Cinema — локальное медиаприложение на Rust и Dioxus. Настольная версия ищет раздачи через локальный индекс или Torznab, загружает выбранный файл встроенным FX-Torrent и воспроизводит FFmpeg HLS-поток через ArtPlayer. Медиатека и история каждого файла хранятся локально в SQLite.
+Pirate Cinema — локальная медиатека и плеер для Windows и Linux на Rust и Dioxus. Встроенный FX-Torrent читает выбранный файл с общим бюджетом медиабуферов до 1536 МиБ. FFmpeg готовит HLS-поток для ArtPlayer, а SQLite хранит медиатеку и позицию каждого файла на компьютере.
 
-Windows-установщик включает FFmpeg и Visual C++ Runtime. TorrServer, MPV и отдельный GStreamer больше не требуются.
+Используйте собственные материалы и потоки, к которым у вас есть законный доступ. Поиск работает через локальный индекс RuTor или настроенный Torznab. Описания и постеры загружаются из общедоступных источников.
 
 Стабильный Desktop доступен на странице [последнего релиза](https://github.com/cyberboy1999/pirate-cinema/releases/latest). Для Windows x64 выберите NSIS-установщик, для Linux x86_64 — AppImage. Сверить файлы можно по опубликованному `SHA256SUMS`.
 
-В локальном кандидате **1.0.2** поиск RuTor разрешает добавление раздач сразу после появления результатов, пока описание и постер ещё загружаются. FX-Torrent использует общий лимит медиабуферов до 1536 МиБ. Linux загружает локальные постеры по мере появления карточек. Для Flatpak x86_64 с GNOME Platform 50 проверен режим совместимости XWayland. Исправление порядка видеокадров на нативном Wayland перенесено на следующий релиз. [Установка, запуск XWayland и перенос профиля](packaging/flatpak/README.md).
+Для тестовых сборок Flatpak на Linux проверен режим совместимости XWayland. В нативном Wayland на проверенной конфигурации возможен неверный порядок видеокадров. [Запуск XWayland и перенос профиля](packaging/flatpak/README.md).
 
 ## Состав проекта
 
@@ -71,7 +71,7 @@ Windows-установщик включает FFmpeg и Visual C++ Runtime. Torr
 3. Отсканируйте QR-код камерой телефона и откройте локальную страницу.
 4. При желании выберите в меню браузера **Добавить на главный экран**. Pirate Cinema должен оставаться запущенным.
 
-Пульт выключен по умолчанию, слушает только локальную сеть на порту `8787` и защищён случайным адресом-токеном. Если страница не открывается, разрешите Pirate Cinema доступ к частным сетям в брандмауэре Windows.
+Пульт выключен по умолчанию. Используйте его в доверенной локальной сети. QR-код содержит случайный токен, который можно отозвать в приложении. Порт по умолчанию — `8787`.
 
 ## Установка
 
@@ -81,7 +81,7 @@ Windows-установщик включает FFmpeg и Visual C++ Runtime. Torr
 
 Скачайте `Pirate-Cinema-Setup-*-win-x64.exe`. Нужен 64-битный Windows 10/11 и Microsoft Edge WebView2 Runtime. FFmpeg и Visual C++ Runtime уже входят в установщик. Он обновляет существующую установку или заменяет прежнюю Electron-версию, сохраняя пользовательские данные.
 
-В локальном кандидате 1.0.2 установщик запоминает выбранный русский или английский язык после успешной установки. При первой установке можно выбрать папку приложения. При обновлении используется зарегистрированная папка. Ярлыки на рабочем столе и в меню «Пуск» можно выбрать в обоих случаях. Установщик 1.0.2 ещё проходит приёмку.
+Для Windows отдельный GStreamer не требуется. На Linux нужны системные декодеры, перечисленные ниже.
 
 ### Linux AppImage
 
@@ -148,9 +148,9 @@ cargo build --manifest-path desktop-rust/Cargo.toml --release --bin pirate-cinem
 
 Get the stable desktop build from the [latest release](https://github.com/cyberboy1999/pirate-cinema/releases/latest). Choose the NSIS installer for Windows x64 or the AppImage for Linux x86_64. Verify the files against the published `SHA256SUMS`.
 
-In the local **1.0.2 candidate**, RuTor results become actionable while descriptions and posters load in the background. FX-Torrent uses a shared media buffer budget of up to 1536 MiB. On Linux, cached posters load as cards come into view. XWayland is the tested compatibility mode for the x86_64 Flatpak with GNOME Platform 50. Native Wayland video frame ordering is deferred to the next release. [Installation, XWayland launch and profile transfer](packaging/flatpak/README.md).
+Pirate Cinema is a local-first media library and player for Windows and Linux, built with Rust and Dioxus. Embedded FX-Torrent reads the selected file within a shared media buffer budget of up to 1536 MiB. FFmpeg prepares HLS for ArtPlayer, while SQLite keeps the library and per-file playback positions on your computer.
 
-Pirate Cinema is a local-first media application built with Rust and Dioxus. The desktop app searches a local index or Torznab, downloads the selected file through embedded FX-Torrent, and plays an FFmpeg-generated HLS stream with ArtPlayer. The library and per-file history stay in local SQLite.
+Use media you own and streams you may legally access. Search the local RuTor index or a configured Torznab provider. Descriptions and posters come from public metadata sources. XWayland is the tested compatibility mode for Linux Flatpak test builds. Native Wayland can present frames out of order on the tested configuration. [XWayland launch and profile transfer](packaging/flatpak/README.md).
 
 ### Project components
 
@@ -193,7 +193,7 @@ The Web remote controls only an already active ArtPlayer session: play/pause, se
 3. Scan the QR code with the phone camera and open the local page.
 4. Optionally use the browser menu to **Add to Home screen**. Pirate Cinema must remain running.
 
-The remote is disabled by default, listens only on the local network at port `8787`, and uses a random token in its URL. If the page does not open, allow Pirate Cinema on private networks in Windows Firewall.
+The remote is off by default. Use it on a trusted local network. The QR code contains a random token you can revoke in the app. The default port is `8787`.
 
 ### Installation
 
@@ -203,7 +203,7 @@ Download packages from the [latest release](https://github.com/cyberboy1999/pira
 
 Run `Pirate-Cinema-Setup-*-win-x64.exe`. It requires 64-bit Windows 10/11 and Microsoft Edge WebView2 Runtime. FFmpeg and Visual C++ Runtime are bundled. The installer updates an existing installation or replaces the former Electron edition while preserving user data.
 
-The local 1.0.2 candidate remembers your Russian or English installer language after successful setup. Choose an application folder on first install. Updates use the registered folder. Desktop and Start menu shortcuts are optional in both cases. The 1.0.2 installer is still being verified.
+Windows does not require a separate GStreamer installation. Linux uses the system codecs listed below.
 
 #### Linux AppImage
 
