@@ -91,6 +91,29 @@ fn valid_poster_name(name: &str) -> bool {
 }
 
 #[cfg(not(target_os = "android"))]
+fn read_backup_document(root: &Path, name: &str) -> Result<String, String> {
+    use std::io::Read;
+    const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
+
+    let path = root.join(name);
+    let meta = path
+        .symlink_metadata()
+        .map_err(|error| format!("{name}: {error}"))?;
+    if !meta.is_file() {
+        return Err(format!("В резервной копии нет обычного файла {name}"));
+    }
+    let file = std::fs::File::open(path).map_err(|error| format!("{name}: {error}"))?;
+    let mut bytes = Vec::new();
+    file.take((MAX_DOCUMENT_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("{name}: {error}"))?;
+    if bytes.len() > MAX_DOCUMENT_BYTES {
+        return Err(format!("Файл {name} в резервной копии превышает 1 МиБ"));
+    }
+    String::from_utf8(bytes).map_err(|_| format!("Некорректный UTF-8 в {name}"))
+}
+
+#[cfg(not(target_os = "android"))]
 pub fn create_local_backup(
     history_path: &Path,
     settings_path: Option<&Path>,
@@ -226,12 +249,9 @@ impl HistoryStore {
         profile_root: &Path,
         torrserver_dir: Option<&Path>,
     ) -> Result<usize, String> {
-        let manifest_path = source.join("backup.json");
-        let manifest: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&manifest_path)
-                .map_err(|_| "В выбранной папке нет backup.json".to_owned())?,
-        )
-        .map_err(|_| "Некорректный файл backup.json".to_owned())?;
+        let manifest: serde_json::Value =
+            serde_json::from_str(&read_backup_document(source, "backup.json")?)
+                .map_err(|_| "Некорректный файл backup.json".to_owned())?;
         if manifest.get("application").and_then(|value| value.as_str())
             != Some("Pirate Cinema Rust")
             || manifest.get("format").and_then(|value| value.as_i64()) != Some(1)
@@ -273,8 +293,7 @@ impl HistoryStore {
             source_db.prepare(query).map_err(|error| error.to_string())?;
         }
         drop(source_db);
-        let settings = std::fs::read_to_string(source.join("settings.json"))
-            .map_err(|_| "В резервной копии нет settings.json".to_owned())?;
+        let settings = read_backup_document(source, "settings.json")?;
         let settings_value = serde_json::from_str::<serde_json::Value>(&settings)
             .map_err(|_| "Некорректный settings.json в резервной копии".to_owned())?;
         if !settings_value.is_object() {
@@ -1582,6 +1601,44 @@ mod tests {
 #[cfg(test)]
 mod invalid_restore_settings_tests {
     use super::*;
+    #[test]
+    fn oversized_backup_documents_leave_live_history_and_settings_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("history.sqlite");
+        let settings = root.path().join("settings.json");
+        let mut history = HistoryStore::open(&path).unwrap();
+        history
+            .mark_played(&"a".repeat(40), 1, "saved.mkv", None)
+            .unwrap();
+        let backup = create_local_backup(&path, None, None, &root.path().join("backups")).unwrap();
+        history
+            .mark_played(&"b".repeat(40), 2, "current.mkv", None)
+            .unwrap();
+        std::fs::write(&settings, r#"{"language":"ru"}"#).unwrap();
+
+        for name in ["backup.json", "settings.json"] {
+            let path = backup.join(name);
+            let original = std::fs::read(&path).unwrap();
+            let mut large = original.clone();
+            large.resize(1024 * 1024 + 1, b' ');
+            std::fs::write(&path, large).unwrap();
+
+            let result = history.restore_local_backup(&backup, Some(&settings), root.path(), None);
+            assert!(result.is_err());
+            assert!(history.get(&"b".repeat(40), 2).unwrap().is_some());
+            assert_eq!(
+                std::fs::read_to_string(&settings).unwrap(),
+                r#"{"language":"ru"}"#
+            );
+            let status: String = history
+                .db
+                .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(status, "ok");
+            std::fs::write(&path, original).unwrap();
+        }
+    }
+
     #[test]
     fn non_object_backup_settings_do_not_restore_database() {
         let root = std::env::temp_dir().join(format!(
