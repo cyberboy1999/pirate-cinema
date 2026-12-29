@@ -575,3 +575,16 @@ Same f562822 QA package, four fresh isolated Flatpak instances, 1440 × 900 clie
 | migrated-600 | 24.0 (449) | 21.0 | 540.0 | 413.2 |
 
 Each copied profile passed SQLite integrity; engine library and history rows and original settings values remained equal. Flatpak instance IDs were distinct and cleanup was confirmed before the next start. PID namespace inode was reused by the kernel for the sequential runs. One metadata-only flatpak enter probe raced startup; later observations recovered window geometry and namespace metadata. No extra scroll pass was performed. At 600 cards UI timer p95 was 21 ms for both profiles, above the 20 ms reference. The 50-card peak PSS was 18.8 MiB higher with history in this single pair; this is a measured difference, not a confirmed repeatable regression. The data cover isolated KDE XWayland only.
+
+### Consolidated QA candidate c9284e4
+
+Flatpak OSTree 5f093f562d577bc6792cf73235c72d5ea19b8174ad1bb534cc0cf006006caffc, SHA256 8542904210fd8140e61e44561c97ae1ebdfe12bcc9b85242ca5acadfe762db8b. Built from c9284e4 with the same GNOME 50 runtime. rustfmt passed; locked offline Rust suite 114 passed, 9 ignored, zero failures. Seven JavaScript test files passed. The separate ignored RuTor synthetic integration initially stopped at its explicit QA guard; repeated with the required flag, empty profile and loopback-only namespace and passed. Torznab small/exact-limit/oversize validation ran in the Rust suite, not by opening the Settings dialog in the installed application.
+
+| Profile | Frames p95 ms (n) | UI timer p95 ms | Peak RSS MiB | Peak PSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| clean-600 | 25.0 (448) | 23.0 | 534.7 | 408.7 |
+| migrated-600 | 23.0 (453) | 19.0 | 539.6 | 412.8 |
+
+600-card repeated pair, XWayland in physical KDE with QA-only resolver and Flatpak network isolation. Profiles matched original settings and catalog/history rows, integrity OK. Previous UI timer p95 was 21/21 ms. Repeat was 23/19 ms, so the exact value and direction did not repeat. Do not treat either profile as a consistent performance regression or declare that the timer reference is met across the pair.
+
+The first owned playback run proved start and exit but the harness reacted to the initial seeked event. After correcting that condition, one isolated run on the 432-second dual-audio owned clip verified playing, a deliberate backward seek from 30.13 s to 10.20 s, ready state 4 afterward, normal window close with exit 0, and a persisted 13/432-second history row with SQLite integrity OK. The tracker and seed shared only the QA Flatpak loopback namespace. Audio switching and actual display frame order were not exercised in this package run.

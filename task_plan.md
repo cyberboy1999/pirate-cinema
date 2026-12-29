@@ -143,3 +143,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Confirmed a QA-only KDE startup workaround: run flatpak-qa-f562822/compare-profiles.sh with QA_DIRECT_LOOPBACK=1 and the four prepared synthetic snapshots. Retain --unshare=network. Use the same candidate and renderer for both sides, and verify data as well as frame/timer and process-memory measurements. Do not treat this diagnostics result as a production proxy change or release readiness.
 
 - Physical KDE profile matrix complete under the same isolated opt-in resolver. No frame p95 difference within pairs. The 600-card timer p95 was 21 ms on both profiles; the single 50-card peak PSS difference is not a reproducible regression claim. Torznab connection-test body limit verified in source and pending inclusion in a future package build.
+
+- Consolidated source c9284e4 bundle and isolated tests complete. Latest 600-card timer p95 23/19 ms with matched history and settings, owned playback backward seek and close pass. Next bounded source-hardening item is the TvMazeProvider response reader. Runtime security and native presentation are still release gates.
