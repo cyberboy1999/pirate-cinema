@@ -126,3 +126,5 @@ Dependency batch facc1e1 built; 108 Rust tests, JS, packaged local search/add an
 Watch startup instrumentation measured about 17 s in FFmpeg probe over FX on the long owned fixture. Test-peer TCP_NODELAY did not improve it. Next isolate plain loopback HTTP Range versus FX.
 
 FX startup on the owned long fixture improved from 19.927 s to 14.743 s in the cold matched probe with a bounded small-piece prefetch window. Ten FX tests passed. Existing Flatpak unchanged.
+
+Verified KDE frame geometry and the startup Flatpak from 4711c1e. Packaged Watch-to-playing was 15.377 s, Range 206 and backward seek passed. No app frame style changes.
