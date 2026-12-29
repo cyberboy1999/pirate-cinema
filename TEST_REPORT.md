@@ -631,3 +631,7 @@ Owner decision at 18:16 EKT: native Wayland frame-order work is deferred from 1.
 - Release guard review: approval now matches a SHA-256 fingerprint of the Git candidate tree excluding the approval file itself. A stale fingerprint is rejected in the synthetic test. Required third-party notices are staged and checksummed with the packages. Official workflow paths were inspected; no tagged CI executed.
 
 - Secret audit: verified Gitleaks checksums, both local histories, candidate checkout, unreachable blobs, three unpacked packages and 56 isolated QA files. Sanitizer synthetic regression passed. The pinned FFmpeg string-scan signatures remain review items. No application/UI regression rerun.
+
+## CachyOS AppImage handoff verification
+
+All 11 listed checksums matched on the read-only NTFS source and Btrfs copy. Git bundle verified and imported into a separate repository from integration checkpoint 04f3191. AppImage b13afd5 first emitted WebView frames and played the owned clip after extraction in private Xvfb on CachyOS; SQLite integrity passed and 8/18 seconds were persisted. The normal AppImage launch stopped in the host AppImageLauncher integration in this private environment, and normal close was not verified. Physical KDE, seek, track switching, fullscreen and reopening remain part of the one owner acceptance run.

@@ -130,3 +130,9 @@ Gitleaks flagged `profile/rc-102-inspector-forwarded.log:50` in the local synthe
 - `ffmpeg/ffmpeg.exe:132725` triggered `generic-api-key` on a 25-byte extracted line. FFmpeg identifies itself as Gyan 6.0 essentials and its SHA-256 matches the workflow pin. The third match has no independently verified upstream source mapping and remains unresolved. No replacement was installed.
 - `profile/rc-102-inspector-forwarded.log:50` triggered `generic-api-key` on a `Sec-WebSocket-Key` handshake header from the isolated WebKit QA session. This is a connection nonce. The redacted match had no authorization or cookie header. The previous scrub and clean re-scan stand. No credential rotation is indicated by this finding.
 - The release quality job now verifies the official SHA-256 of Gitleaks 8.30.1 before scanning Git history with full redaction and no uploaded report. The scan command passed locally. The hosted workflow was not executed.
+
+### CachyOS verification after Windows handoff
+
+The third-party ffmpeg.exe extracted from the verified NSIS installer was compared byte for byte with the decompressed Windows x64 asset from the public ffmpeg-static b6.0 release. Both copies match the workflow pin e9fd5e711debab9d680955fc1e38a2c1160fd280b144476cc3f62bc43ef49db1. This verifies that the flagged bytes were distributed by the dependency upstream. There is still no source mapping that establishes what the flagged line represents. No value was printed or submitted to any service, and neither Windows executable was run. [Upstream binary release](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.0)
+
+The Flathub GNOME Platform 50 commit still matches c82961acd1b26075a73bb98ccffcbee2f6d7ce52bbd0888bdf616b0b073e06a0. The Flatpak GStreamer release gate remains open. On the CachyOS host, both reviewed plugins are supplied by signed Arch packages at 1.28.10-3.

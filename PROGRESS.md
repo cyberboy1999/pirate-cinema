@@ -192,3 +192,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Completed scoped local secrets audit and sanitized the WebKit QA trace finding. Retained only redacted audit reports and recorded third-party binary findings separately. No history rewrite or publication.
 
 - Classified WebKit handshake metadata and two FFmpeg PEM markers. The third FFmpeg string remains unresolved. Added a checksum-pinned redacted Git history gate to release CI.
+
+Imported the Windows QA handoff on Btrfs and verified current AppImage playback in private Xvfb. The extracted FFmpeg in NSIS matches the upstream ffmpeg-static release byte for byte. Meaning of the redacted match remains open. GNOME 50 runtime unchanged. See CACHYOS_ACCEPTANCE.md for the physical KDE run.
