@@ -81,6 +81,8 @@ Windows-установщик включает FFmpeg и Visual C++ Runtime. Torr
 
 Скачайте `Pirate-Cinema-Setup-*-win-x64.exe`. Нужен 64-битный Windows 10/11 и Microsoft Edge WebView2 Runtime. FFmpeg и Visual C++ Runtime уже входят в установщик. Он обновляет существующую установку или заменяет прежнюю Electron-версию, сохраняя пользовательские данные.
 
+В локальном кандидате 1.0.2 установщик запоминает выбранный русский или английский язык после успешной установки. Перед установкой можно выбрать папку приложения и ярлыки на рабочем столе и в меню «Пуск». Установщик 1.0.2 ещё проходит приёмку.
+
 ### Linux AppImage
 
 AppImage содержит Pirate Cinema, а FFmpeg, GTK и WebKitGTK использует из системы. Перед первым запуском установите зависимости своей системы.
@@ -200,6 +202,8 @@ Download packages from the [latest release](https://github.com/cyberboy1999/pira
 #### Windows 10/11
 
 Run `Pirate-Cinema-Setup-*-win-x64.exe`. It requires 64-bit Windows 10/11 and Microsoft Edge WebView2 Runtime. FFmpeg and Visual C++ Runtime are bundled. The installer updates an existing installation or replaces the former Electron edition while preserving user data.
+
+The local 1.0.2 candidate remembers your Russian or English installer language after successful setup. Before installation you can choose the application folder, desktop shortcut and Start menu shortcut. The 1.0.2 installer is still being verified.
 
 #### Linux AppImage
 

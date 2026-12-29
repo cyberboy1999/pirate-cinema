@@ -32,8 +32,18 @@ VIAddVersionKey "FileDescription" "Pirate Cinema installer"
 VIAddVersionKey "FileVersion" "${APP_VERSION}.0"
 VIAddVersionKey "LegalCopyright" "Pirate Cinema contributors"
 
-!define MUI_WELCOMEPAGE_TEXT "Pirate Cinema ${APP_VERSION}. Existing media history remains in place during the update."
+!define MUI_BGCOLOR "262329"
+!define MUI_TEXTCOLOR "F6E2D3"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\packaging\installer-sidebar.bmp"
+!define MUI_WELCOMEPAGE_TEXT "$(WelcomeCopy)"
+!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
+!define MUI_LANGDLL_REGISTRY_KEY "Software\Pirate Cinema\Installer"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "Language"
+!define MUI_LANGDLL_ALWAYSSHOW
+!define MUI_LANGDLL_INFO "Choose the installer language / Выберите язык установщика."
 !insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -41,15 +51,37 @@ VIAddVersionKey "LegalCopyright" "Pirate Cinema contributors"
 !insertmacro MUI_LANGUAGE "Russian"
 !insertmacro MUI_LANGUAGE "English"
 
+LangString WelcomeCopy ${LANG_RUSSIAN} "Установите или обновите Pirate Cinema. Медиатека, история просмотра и настройки сохраняются.$\r$\n$\r$\nНа следующих шагах можно выбрать ярлыки и папку установки."
+LangString WelcomeCopy ${LANG_ENGLISH} "Install or update Pirate Cinema. Your library, viewing history and settings are kept.$\r$\n$\r$\nChoose your shortcuts and installation folder on the following pages."
+LangString AppComponent ${LANG_RUSSIAN} "Pirate Cinema (обязательно)"
+LangString AppComponent ${LANG_ENGLISH} "Pirate Cinema (required)"
+LangString DesktopShortcut ${LANG_RUSSIAN} "Ярлык на рабочем столе"
+LangString DesktopShortcut ${LANG_ENGLISH} "Desktop shortcut"
+LangString StartShortcut ${LANG_RUSSIAN} "Ярлык в меню «Пуск»"
+LangString StartShortcut ${LANG_ENGLISH} "Start menu shortcut"
+
 Function .onInit
   SetRegView 64
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "Pirate Cinema requires 64-bit Windows."
     Abort
   ${EndIf}
+  ${If} $INSTDIR == "$PROGRAMFILES64\Pirate Cinema"
+    ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PirateCinema" "InstallLocation"
+    ${If} $0 != ""
+      StrCpy $INSTDIR $0
+    ${EndIf}
+  ${EndIf}
+  !insertmacro MUI_LANGDLL_DISPLAY
 FunctionEnd
 
-Section "Pirate Cinema" SEC_APP
+Function un.onInit
+  SetRegView 64
+  !insertmacro MUI_UNGETLANGUAGE
+FunctionEnd
+
+Section "$(AppComponent)" SEC_APP
+  SectionIn RO
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM pirate-cinema.exe /T /F'
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "Pirate Cinema.exe" /T /F'
   Sleep 700
@@ -75,8 +107,6 @@ Section "Pirate Cinema" SEC_APP
 
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall Pirate Cinema.exe"
-  CreateShortcut "$DESKTOP\Pirate Cinema.lnk" "$INSTDIR\pirate-cinema.exe" "" "$INSTDIR\pirate-cinema.ico"
-  CreateShortcut "$SMPROGRAMS\Pirate Cinema.lnk" "$INSTDIR\pirate-cinema.exe" "" "$INSTDIR\pirate-cinema.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PirateCinema" "DisplayName" "Pirate Cinema"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PirateCinema" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\PirateCinema" "InstallLocation" "$INSTDIR"
@@ -86,6 +116,18 @@ Section "Pirate Cinema" SEC_APP
   WriteRegStr HKCU "Software\Classes\magnet\DefaultIcon" "" "$INSTDIR\pirate-cinema.ico"
   WriteRegStr HKCU "Software\Classes\magnet\shell\open\command" "" "$\"$INSTDIR\pirate-cinema.exe$\" $\"%1$\""
 SectionEnd
+
+Section "$(DesktopShortcut)"
+  CreateShortcut "$DESKTOP\Pirate Cinema.lnk" "$INSTDIR\pirate-cinema.exe" "" "$INSTDIR\pirate-cinema.ico"
+SectionEnd
+
+Section "$(StartShortcut)"
+  CreateShortcut "$SMPROGRAMS\Pirate Cinema.lnk" "$INSTDIR\pirate-cinema.exe" "" "$INSTDIR\pirate-cinema.ico"
+SectionEnd
+
+Function .onInstSuccess
+  WriteRegStr HKCU "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}" "$LANGUAGE"
+FunctionEnd
 
 Section "Uninstall"
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM pirate-cinema.exe /T /F'
