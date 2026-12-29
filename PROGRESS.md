@@ -114,3 +114,5 @@ The direct RuTor search path is independent of remote metadata. The isolated com
 Owner accepted a shortened XWayland test (290.55 s process duration). Slow startup remains open. Initial defensive desktop review saved in SECURITY_AUDIT.md.
 
 Checkpoint for Windows handoff: LAN remote hardening tested locally. Full security review and Windows NSIS acceptance remain open.
+
+Local media and Torznab URL audit checkpoint saved. No rebuilt package yet.

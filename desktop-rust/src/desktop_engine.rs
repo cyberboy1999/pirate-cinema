@@ -230,6 +230,14 @@ fn publish_video_copy(
 pub fn is_active(hash: &str) -> Result<bool, String> {
     Ok(crate::fx_stream::is_active(hash))
 }
+fn torznab_download_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .build()
+        .into()
+}
+
 pub fn add_magnet(_: &str, magnet: &str, title: &str) -> Result<AddResult, String> {
     if magnet.starts_with("http://") || magnet.starts_with("https://") {
         let preferences = crate::settings::load_preferences(&profile_dir()?.join("settings.json"))?;
@@ -238,14 +246,14 @@ pub fn add_magnet(_: &str, magnet: &str, title: &str) -> Result<AddResult, Strin
         {
             return Err("Ссылка загрузки не принадлежит настроенному Torznab".into());
         }
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(std::time::Duration::from_secs(20)))
-            .build()
-            .into();
+        let agent = torznab_download_agent();
         let mut response = agent
             .get(magnet)
             .call()
             .map_err(|_| "Torznab: не удалось скачать torrent")?;
+        if !response.status().is_success() {
+            return Err("Torznab: сервер не вернул файл torrent напрямую".into());
+        }
         let bytes = response
             .body_mut()
             .with_config()
@@ -830,6 +838,11 @@ pub fn buffer_status() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn torznab_downloads_use_a_direct_response() {
+        assert_eq!(super::torznab_download_agent().config().max_redirects(), 0);
+    }
+
     #[test]
     fn search_aliases_skip_the_original_and_duplicate_titles() {
         assert_eq!(

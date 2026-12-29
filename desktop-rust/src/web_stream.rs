@@ -47,7 +47,6 @@ const VIDEO_ENCODING_ARGS: &[&str] = &[
     "expr:gte(t,n_forced*3)",
 ];
 static SERVICE: Mutex<Option<Service>> = Mutex::new(None);
-static NEXT: AtomicUsize = AtomicUsize::new(1);
 static EPOCH: AtomicUsize = AtomicUsize::new(0);
 static NVENC: OnceLock<bool> = OnceLock::new();
 
@@ -506,6 +505,12 @@ pub(crate) fn has_playback(hash: &str) -> bool {
         .is_some_and(|sessions| sessions.items.keys().any(|key| key.starts_with(&prefix)))
 }
 
+fn playback_id() -> Result<String, String> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 pub fn prepare(hash: &str, file: &VideoFile) -> Result<(String, String, String), String> {
     prepare_at(hash, file, epoch())
 }
@@ -558,12 +563,7 @@ pub fn prepare_at(
         });
     }
     let service = service.as_mut().unwrap();
-    let id = format!(
-        "{}-{}-{}",
-        hash,
-        file.id,
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
+    let id = playback_id()?;
     let mut sessions = service
         .sessions
         .lock()
@@ -629,6 +629,14 @@ pub fn close() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn playback_ids_are_opaque_per_session() {
+        let first = super::playback_id().unwrap();
+        assert_eq!(first.len(), 32);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(first, super::playback_id().unwrap());
+    }
+
     use super::*;
     #[test]
     fn audio_titles_belong_to_their_streams() {
