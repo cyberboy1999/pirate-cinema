@@ -110,3 +110,5 @@ Built and verified Flatpak 8cc18e2. XWayland compatibility mode reached playback
 The direct RuTor search path is independent of remote metadata. The isolated compressed-index → loopback add regression and desktop binary tests passed.
 
 8bd2486 Flatpak built, verified and installed in isolated QA. GUI RuTor search/add/duplicate and short actual XWayland playback on the 65-minute fixture passed. The one hour-long owner acceptance run is pending.
+
+Owner accepted a shortened XWayland test (290.55 s process duration). Slow startup remains open. Initial defensive desktop review saved in SECURITY_AUDIT.md.
