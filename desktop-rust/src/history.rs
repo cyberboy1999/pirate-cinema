@@ -90,6 +90,43 @@ fn valid_poster_name(name: &str) -> bool {
     })
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
+pub fn read_cached_poster(root: &Path, name: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    if !valid_poster_name(name) {
+        return None;
+    }
+    let path = root.join(name);
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > LIMIT {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return None;
+        }
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= LIMIT).then_some(bytes)
+}
+
 #[cfg(not(target_os = "android"))]
 fn read_backup_document(root: &Path, name: &str) -> Result<String, String> {
     use std::io::Read;
@@ -111,6 +148,25 @@ fn read_backup_document(root: &Path, name: &str) -> Result<String, String> {
         return Err(format!("Файл {name} в резервной копии превышает 1 МиБ"));
     }
     String::from_utf8(bytes).map_err(|_| format!("Некорректный UTF-8 в {name}"))
+}
+
+#[cfg(windows)]
+fn check_backup_database(path: &Path, required: bool) -> Result<(), String> {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    match path.symlink_metadata() {
+        Ok(metadata)
+            if metadata.is_file()
+                && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 =>
+        {
+            Ok(())
+        }
+        Err(error) if !required && error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(format!(
+            "В резервной копии нет обычного файла {}",
+            path.display()
+        )),
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -259,6 +315,8 @@ impl HistoryStore {
             return Err("Это не резервная копия Pirate Cinema Rust формата 1".into());
         }
         let database = source.join("history.sqlite");
+        #[cfg(windows)]
+        check_backup_database(&database, true)?;
         let source_db = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|error| format!("Не удалось открыть резервную базу: {error}"))?;
         let integrity: String = source_db
@@ -301,6 +359,8 @@ impl HistoryStore {
         }
 
         let online_history = source.join("rutube-history.sqlite");
+        #[cfg(windows)]
+        check_backup_database(&online_history, false)?;
         if online_history.is_file() {
             let online =
                 Connection::open_with_flags(&online_history, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -1084,6 +1144,27 @@ fn checked_key(hash: &str, file_index: i64) -> rusqlite::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cached_poster_rejects_non_cache_paths_and_oversize() {
+        let root = tempfile::tempdir().unwrap();
+        let posters = root.path().join("posters");
+        std::fs::create_dir(&posters).unwrap();
+        std::fs::write(root.path().join("outside.jpg"), b"outside").unwrap();
+        std::fs::write(posters.join("cover.jpg"), b"poster").unwrap();
+        assert_eq!(
+            super::read_cached_poster(&posters, "cover.jpg").unwrap(),
+            b"poster"
+        );
+        assert!(super::read_cached_poster(&posters, "../outside.jpg").is_none());
+        assert!(super::read_cached_poster(&posters, "..\\outside.jpg").is_none());
+        assert!(super::read_cached_poster(&posters, "cover.jpg:alternate").is_none());
+        let oversized = std::fs::File::create(posters.join("oversized.jpg")).unwrap();
+        oversized.set_len(8 * 1024 * 1024 + 1).unwrap();
+        assert!(super::read_cached_poster(&posters, "oversized.jpg").is_none());
+        std::fs::create_dir(posters.join("directory.jpg")).unwrap();
+        assert!(super::read_cached_poster(&posters, "directory.jpg").is_none());
+    }
+
     use super::*;
 
     #[test]

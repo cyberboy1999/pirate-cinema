@@ -2987,14 +2987,8 @@ fn load_library_cards(torrents: &[Torrent]) -> Result<Vec<LibraryCard>, String> 
                     return linux_posters::url(&poster_dir, name);
                     #[cfg(not(target_os = "linux"))]
                     {
-                        let path = poster_dir.join(name);
-                        let bytes = std::fs::read(path).ok()?;
-                        (bytes.len() <= 8 * 1024 * 1024).then(|| {
-                            format!(
-                                "data:image/jpeg;base64,{}",
-                                base64::engine::general_purpose::STANDARD.encode(bytes)
-                            )
-                        })
+                        pirate_cinema_core::history::read_cached_poster(&poster_dir, name)
+                            .map(|bytes| jpeg_data_uri(&bytes))
                     }
                 });
             LibraryCard {
