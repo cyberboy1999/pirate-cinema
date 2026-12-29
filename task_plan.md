@@ -163,11 +163,25 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 | Windows NSIS x64 | Installer source `716b151`, app `11a8129`; SHA-256 `cb51992eb0eaef06f709944e04a5bb4d548a291f114ea151c6f8023da33f816f` | Built and verified |
 | Windows runtime | 105 Rust and seven JS suites, 1.77 GiB dual Range peak 1441.5 MiB, owned ArtPlayer seek/audio/resume and normal exit | Passed |
 | Windows profile | Sandbox upgrade and uninstall preserved populated synthetic profile; Russian clean install observed on previous UTF-8 installer | Passed on those packages |
-| Windows interactive installer | Open `profile/rc-102-components-check.wsb`, choose RU then EN in separate launches, inspect Components and cancel before Install; use current guest scale and record it | RU/EN and cancel passed at observed 2032×1142; other DPI not tested |
+| Windows interactive installer | Verified full-width Components and pre-install cancel in Sandbox | RU/EN and cancel passed at observed 2032×1142; other DPI not tested |
 | System-drive media file I/O | WPR returned `0x80070005`; no full FileIO trace for this build | Pending |
 | Linux Flatpak x86_64 | QA source `a282a3f`; SHA-256 `9c26698a6ef66a08cebcd9fc38e67cdaadfcf16ce710f6417cc7f0a684e8a1cf`; physical XWayland QA retained | Runtime gate open |
 | Linux AppImage | Current WSL build from `b13afd5`, SHA-256 `ea6f82684dbc65b281dc939cf060701cc9a4e9f58143a3c035cc950adfff6e99` | QA only; Xvfb launch passed; host runtime gate pending |
 
 Recheck the signed Flathub ref and both patches when GNOME Platform 50 changes. Build final Linux artifacts against verified dependencies and confirm the local entry point in WSL. Native Wayland is deferred. Combined release remains NOT READY.
 
-- Current Linux QA build from b13afd5: ../rc-102-final-linux-build.log, package output ../rc-102-current-linux-artifacts. Launch checks are deferred at the owner's request while gaming. After the owner allows windows, the minimal Windows check remains opening ../rc-102-components-check.wsb, inspecting the full-width RU/EN components and cancelling before Install. Do not mix host distro plugins into GNOME Platform.
+- Current AppImage from b13afd5 passed isolated Ubuntu WSL Xvfb startup. Keep the existing XWayland QA evidence; other installer DPI and Windows FileIO remain open.
+
+## Release dry-run manifest
+
+| Asset | Local evidence | Publication decision |
+| --- | --- | --- |
+| `Pirate-Cinema-Setup-1.0.2-win-x64.exe` | `../rc-102-components-artifacts/{SHA256SUMS,BUILD_INFO.txt}`. Installer `716b151`, binary `11a8129`; SHA `cb51992eb0eaef06f709944e04a5bb4d548a291f114ea151c6f8023da33f816f` | Await remaining Windows gates and approval |
+| `Pirate-Cinema-1.0.2-x86_64.AppImage` | `../rc-102-current-linux-artifacts/{SHA256SUMS,BUILD_INFO.txt}`. Source `b13afd5`; SHA `ea6f82684dbc65b281dc939cf060701cc9a4e9f58143a3c035cc950adfff6e99` | QA only. Qualify against verified host GStreamer before promoting |
+| `Pirate-Cinema-1.0.2-x86_64.flatpak` | `../../linux-handoff-9a7a3df/windows-handoff-9a7a3df/`. Source `a282a3f`; SHA `9c26698a6ef66a08cebcd9fc38e67cdaadfcf16ce710f6417cc7f0a684e8a1cf` | Exclude QA bundle; runtime gate open |
+
+GitHub latest is v1.0.1 with the Windows setup, Linux AppImage, SHA256SUMS and third-party notices. The stable Download Center links match. The current tagged workflow requires Windows, Linux, Flatpak and Arch smoke, then uploads every artifact under publish. It does not enforce the GStreamer gate. Keep tags unpublished while blocked.
+
+For a joint release with Flatpak, wait for a supported signed runtime with both fixes and verify the resulting package. For Windows plus AppImage first, qualify the AppImage with a verified host codec stack, close the remaining Windows checks, then adjust the workflow to publish an explicit allowlist of NSIS, AppImage, SHA256SUMS and notices. Release Flatpak separately after its runtime gate closes. In either route regenerate SHA256SUMS from the exact selected files and confirm release assets before refreshing Download Center.
+
+WPR is present but FileIO was denied. Tracerpt only consumes existing traces. No independently usable full recorder was found in the installed command paths checked. The scoped profile inventory does not close FileIO on C:. The observed 2032×1142 guest session does not establish DPI coverage.
