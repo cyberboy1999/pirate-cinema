@@ -95,11 +95,18 @@ fn regular_file(root: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 fn read_object(root: &Path, name: &str) -> Result<Value, String> {
+    use std::io::Read;
+    const MAX_JSON_BYTES: usize = 1024 * 1024;
+
     let path = regular_file(root, name)?;
-    if path.metadata().map_err(|error| error.to_string())?.len() > 1024 * 1024 {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    file.take((MAX_JSON_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() > MAX_JSON_BYTES {
         return Err(format!("Backup file is too large: {name}"));
     }
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if !value.is_object() {
         return Err(format!("Invalid backup JSON object: {name}"));
@@ -133,6 +140,25 @@ fn snapshot(source: &Path, target: &Path, queries: &[&str]) -> Result<(), String
 mod tests {
     use super::*;
     use crate::history::{create_local_backup, CollectionList};
+
+    #[test]
+    fn backup_json_size_is_bounded_at_the_read() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("settings.json");
+        let mut bytes = vec![b' '; 1024 * 1024];
+        bytes[..2].copy_from_slice(b"{}");
+        fs::write(&file, &bytes).unwrap();
+        assert_eq!(
+            read_object(root.path(), "settings.json").unwrap(),
+            serde_json::json!({})
+        );
+        bytes.push(b' ');
+        fs::write(&file, bytes).unwrap();
+        assert_eq!(
+            read_object(root.path(), "settings.json").unwrap_err(),
+            "Backup file is too large: settings.json"
+        );
+    }
 
     #[test]
     fn imports_complete_catalog_once_and_keeps_existing_profile() {

@@ -136,3 +136,5 @@ Pinned seven upstream GitHub Actions references and narrowed release token write
 Verified default Flatpak Wayland-only socket exposure, kept explicit per-run XWayland. Fixed stale Linux preparation epochs and restored preflight source tracking with opaque HLS URLs; targeted unit and owned loopback checks passed.
 
 Consolidated Flatpak 40e4213: 111 Rust tests and seven JS suites passed. Verified real XWayland playback, package GUI audio/bidirectional seeks and revocation, and owned A/B backend cancellation. Linux NOT READY.
+
+Reviewed Desktop bridge, Linux backup limits and statically resolved the Windows dependency graph. Windows poster path validation remains in the Windows handoff scope.
