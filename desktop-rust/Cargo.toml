@@ -21,14 +21,14 @@ futures = { version = "0.3", optional = true }
 sha1 = { version = "0.11", optional = true }
 sha2 = { version = "0.11", optional = true }
 flate2 = { version = "1", optional = true }
-quick-xml = { version = "0.37.5", optional = true }
+quick-xml = { version = "0.41.0", optional = true }
 base64 = "0.23"
 dioxus = { version = "0.7.0", optional = true }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 getrandom = "0.3"
 qrcode = { version = "0.14", default-features = false }
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"], optional = true }
-rusqlite = { version = "0.40.2", features = ["backup", "bundled"] }
+rusqlite = { version = "0.41.0", features = ["backup", "bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt"] }

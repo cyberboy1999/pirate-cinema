@@ -124,7 +124,7 @@ fn snapshot(source: &Path, target: &Path, queries: &[&str]) -> Result<(), String
         for query in queries {
             db.prepare(query)?;
         }
-        db.backup(rusqlite::MAIN_DB, target, None)
+        db.backup(rusqlite::MAIN_DB, target, rusqlite::backup::NO_PROGRESS)
     };
     backup().map_err(|error| format!("Cannot import SQLite backup: {error}"))
 }

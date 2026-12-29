@@ -573,7 +573,7 @@ fn video_categories(xml: &str) -> Result<Vec<String>, String> {
                 for attribute in tag.attributes().flatten() {
                     if attribute.key.as_ref() == b"id" {
                         let id = attribute
-                            .unescape_value()
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                             .map_err(|_| "Torznab: неверная категория")?;
                         if let Ok(number) = id.parse::<u32>() {
                             if ((2000..3000).contains(&number)
@@ -651,7 +651,6 @@ fn parse_torznab(body: &str) -> Result<Vec<SearchResult>, String> {
     reader.config_mut().trim_text(true);
     let mut found = Vec::new();
     let mut item: Option<SearchResult> = None;
-    let mut field = Vec::new();
     let mut rss = false;
     loop {
         match reader
@@ -674,7 +673,29 @@ fn parse_torznab(body: &str) -> Result<Vec<SearchResult>, String> {
                         tracker: String::new(),
                     });
                 }
-                field = name.as_ref().to_vec();
+                if let Some(item) = item.as_mut() {
+                    let field = name.as_ref();
+                    if matches!(field, b"title" | b"link" | b"size") {
+                        let raw = reader
+                            .read_text(tag.name())
+                            .map_err(|_| "Некорректный текст Torznab")?;
+                        let raw = raw.decode().map_err(|_| "Некорректный текст Torznab")?;
+                        let text = quick_xml::escape::unescape(raw.trim())
+                            .map_err(|_| "Некорректный текст Torznab")?;
+                        match field {
+                            b"title" => item.title.push_str(&text),
+                            b"link"
+                                if text.starts_with("magnet:?")
+                                    || text.starts_with("http://")
+                                    || text.starts_with("https://") =>
+                            {
+                                item.magnet = text.into_owned();
+                            }
+                            b"size" => item.size = text.into_owned(),
+                            _ => {}
+                        }
+                    }
+                }
             }
             Event::Empty(tag) if item.is_some() => {
                 let mut name = String::new();
@@ -683,7 +704,7 @@ fn parse_torznab(body: &str) -> Result<Vec<SearchResult>, String> {
                 for attribute in tag.attributes() {
                     let attribute = attribute.map_err(|_| "Некорректные атрибуты Torznab")?;
                     let text = attribute
-                        .unescape_value()
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                         .map_err(|_| "Некорректный XML Torznab")?
                         .into_owned();
                     match attribute.key.as_ref() {
@@ -711,22 +732,6 @@ fn parse_torznab(body: &str) -> Result<Vec<SearchResult>, String> {
                     {
                         item.magnet = value
                     }
-                    _ => {}
-                }
-            }
-            Event::Text(text) if item.is_some() => {
-                let text = text.unescape().map_err(|_| "Некорректный текст Torznab")?;
-                let item = item.as_mut().unwrap();
-                match field.as_slice() {
-                    b"title" => item.title.push_str(&text),
-                    b"link"
-                        if text.starts_with("magnet:?")
-                            || text.starts_with("http://")
-                            || text.starts_with("https://") =>
-                    {
-                        item.magnet = text.into_owned()
-                    }
-                    b"size" => item.size = text.into_owned(),
                     _ => {}
                 }
             }
@@ -766,7 +771,6 @@ fn parse_torznab(body: &str) -> Result<Vec<SearchResult>, String> {
                         }
                     }
                 }
-                field.clear();
             }
             Event::Eof => break,
             _ => {}
@@ -969,6 +973,14 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].title, "Cars (2006)");
     }
+    #[test]
+    fn torznab_preserves_escaped_title_and_download_query() {
+        let xml = "<rss><channel><item><title>A &amp; B</title><link>https://index.invalid/download?a=1&amp;b=2</link></item></channel></rss>";
+        let results = parse_torznab(xml).unwrap();
+        assert_eq!(results[0].title, "A & B");
+        assert_eq!(results[0].magnet, "https://index.invalid/download?a=1&b=2");
+    }
+
     #[test]
     fn torznab_keeps_download_links_without_infohash() {
         let xml = r#"<rss><channel><item><title>Тачки (2006)</title><link>http://127.0.0.1:9117/dl/test</link><enclosure url="http://127.0.0.1:9117/dl/test" type="application/x-bittorrent"/></item></channel></rss>"#;

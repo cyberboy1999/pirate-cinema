@@ -43,7 +43,7 @@ pub fn migrate_legacy_profiles(
             )
             .map_err(|e| e.to_string())?;
             source_db
-                .backup(rusqlite::MAIN_DB, &snapshot, None)
+                .backup(rusqlite::MAIN_DB, &snapshot, rusqlite::backup::NO_PROGRESS)
                 .map_err(|e| e.to_string())?;
             crate::atomic_file::replace(&snapshot, &history_path)?;
             summary.prototype_history = true;

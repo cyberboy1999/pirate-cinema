@@ -118,3 +118,5 @@ Checkpoint for Windows handoff: LAN remote hardening tested locally. Full securi
 Local media and Torznab URL audit checkpoint saved. No rebuilt package yet.
 
 Security candidate 86c5a76 built and passed short isolated XWayland playback and SQLite. No HLS capability URL was present in the two sampled logs.
+
+OSV checked all 660 registry lockfile entries. Updated serde_json, quick-xml and bundled SQLite; 17 targeted tests passed. Fourteen package entries still need advisory reachability triage.

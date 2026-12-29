@@ -460,3 +460,5 @@ HLS session identifiers and Torznab direct-download policy hardened in source. S
 ## Security-hardening Flatpak checkpoint
 
 Built source 86c5a76 into a separate GNOME Platform 50 bundle. SHA256: c2e9ce811d41e26ff31fdc8d640a6f2bafe7fa3f390885f3d97d2587af247477. Verified installed OSTree: e9ffc9d5c2eb4f8e52719c3d5036ea1dd34019895e10be9a8197b508237c5f41. The 34-second isolated XWayland smoke opened the owned fixture, reached playback, and passed SQLite integrity in x11.Aw3ppAi9. Neither app.log nor events.jsonl contained an HLS capability URL in that short run. External navigation, decoder failures, actual rendered frame order, the complete advisory scan and Windows acceptance were outside this test. Linux remains NOT READY for release.
+
+Dependency update: offline Desktop cargo check passed. Seven Torznab tests, nine history tests and one Linux profile test passed. The new dependency revisions are source-only until the next Flatpak build.
