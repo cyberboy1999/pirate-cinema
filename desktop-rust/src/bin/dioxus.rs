@@ -320,6 +320,8 @@ fn App() -> Element {
                 .ok()?,
         ))
     });
+    #[cfg(target_os = "linux")]
+    use_hook(|| linux_diagnostics::event("tray_setup_returned", serde_json::json!({})));
     let has_tray = tray.is_some();
     use_future({
         let desktop = desktop.clone();
@@ -1813,7 +1815,7 @@ fn App() -> Element {
     let detail_favorite = detail_card.as_ref().is_some_and(|card| card.favorite);
     let detail_watch_later = detail_card.as_ref().is_some_and(|card| card.watch_later);
 
-    rsx! {
+    let view = rsx! {
         style { {CSS} }
         document::Title { "Pirate Cinema {VERSION}" }
         if startup_preview() {
@@ -2290,7 +2292,15 @@ fn App() -> Element {
                 }
             }
         }
+    };
+    #[cfg(target_os = "linux")]
+    {
+        static RENDER_RETURNED: std::sync::Once = std::sync::Once::new();
+        RENDER_RETURNED.call_once(|| {
+            linux_diagnostics::event("app_render_returned", serde_json::json!({}));
+        });
     }
+    view
 }
 
 struct ShutdownGuard;
