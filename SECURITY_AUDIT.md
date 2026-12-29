@@ -45,3 +45,17 @@ The official OSV querybatch API returned results for all 660 registry package/ve
 - Upgraded rusqlite from 0.40.2 to 0.41.1 and bundled libsqlite3-sys from 0.38.2 to 0.39.1. Desktop opens local database snapshots, including user-selected backup sources. Updated backup calls for the new API. [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html).
 
 OSV returned no matches for the four updated tuples. Fourteen other entries still match, requiring target and feature triage. In particular Tao 0.34.8 is present through Dioxus and has a Linux-specific X11 startup advisory when a display cannot be opened, with the fix in 0.37.2 outside the currently resolved line. [RUSTSEC-2026-0717](https://rustsec.org/advisories/RUSTSEC-2026-0717.html). LAN remote already uses QR and a bearer credential with no per-command prompt. A password over the same HTTP transport would not protect traffic in transit; keep current pairing while assessing backward-compatible changes. No change was made to mobile clients.
+
+## Second dependency triage
+
+Applied compatible fixes to cookie 0.18.3, curve25519-dalek 5.1.0, rustix 1.1.6, rustls 0.23.46, rustls-webpki 0.103.16, Tokio 1.53.3, url 2.5.9 and webpki-roots 1.0.10. The URL patch required form_urlencoded 1.2.3. All nine updated tuples returned zero OSV matches in the repeated lookup. The results are in `desktop-osv-iteration2.json`; this statement is limited to the queried versions and database.
+
+| Remaining entry | Assessment |
+| --- | --- |
+| fxhash 0.2.1 | Maintenance notice only. The lockfile links it via selectors 0.24.0, absent from the queried Linux target tree. |
+| paste 1.0.15 and proc-macro-error 1.0.4 | Maintenance notices for build-time macros in image codecs and GTK bindings. No runtime vulnerability is asserted from those notices. |
+| rand 0.7.3 | Lockfile reverse edge via phf_generator 0.8.0, absent from the queried Linux target tree. The advisory requires particular custom logging behavior. Windows graph and usage remain to be verified. |
+| glib 0.18.5 | Linux GTK3/WebKit bindings use this line. No named VariantStrIter usage was found in the reviewed app and core GTK/Wry stack sources. Upgrading to the fixed glib line requires GTK ecosystem compatibility review. |
+| Tao 0.34.8 | Linux X11 startup advisory remains relevant when the display cannot be opened. No compatible fixed patch is identified for the Dioxus 0.7.10 dependency line. No arbitrary major upgrade or trigger test was performed. |
+
+The npm OSV lookup returned no matches for the bundled version markers ArtPlayer 5.4.0 and hls.js 1.7.3. This does not certify local modifications or prove source provenance. The installed GNOME Platform 50 commit is `c82961acd1b26075a73bb98ccffcbee2f6d7ce52bbd0888bdf616b0b073e06a0`; it reports FFmpeg 7.1.3, GStreamer 1.26.11 and previously measured WebKitGTK 2.54.4. Local inspection confirms h264parse and tsdemux are installed from gst-plugins-bad 1.26.11. Their upstream advisories list fixes in 1.28.10. Runtime backport status has not been established, so this is a release gate for processing untrusted media. Version strings alone cannot prove missing patches. The recommended next step is to verify the SDK/runtime patch provenance or use a patched compatible runtime. No crafted media was processed. [H.264 advisory](https://gstreamer.freedesktop.org/security/sa-2026-0110.html), [MPEG-TS advisory](https://gstreamer.freedesktop.org/security/sa-2026-0102.html), [FFmpeg security tracker](https://www.ffmpeg.org/security.html).
