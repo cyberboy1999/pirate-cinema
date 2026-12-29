@@ -194,3 +194,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Classified WebKit handshake metadata and two FFmpeg PEM markers. The third FFmpeg string remains unresolved. Added a checksum-pinned redacted Git history gate to release CI.
 
 Imported the Windows QA handoff on Btrfs and verified current AppImage playback in private Xvfb. The extracted FFmpeg in NSIS matches the upstream ffmpeg-static release byte for byte. Meaning of the redacted match remains open. GNOME 50 runtime unchanged. See CACHYOS_ACCEPTANCE.md for the physical KDE run.
+
+Follow-up AppRun smoke confirmed host GStreamer and videoparsersbad mapped during owned playback, then normal exit on WM_DELETE_WINDOW with intact SQLite. Added a checksum-specific AppRun fallback to the morning acceptance instructions. Physical KDE acceptance and the Flatpak runtime gate remain open.
