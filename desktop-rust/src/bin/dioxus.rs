@@ -225,6 +225,7 @@ fn main() {
         let use_fallback = !event_loop.is_wayland();
         let config = config
             .with_event_loop(event_loop)
+            .with_navigation_handler(|_| false)
             .with_disable_dma_buf_on_wayland(use_fallback);
         if use_fallback {
             config
