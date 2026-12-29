@@ -627,3 +627,5 @@ Owner decision at 18:16 EKT: native Wayland frame-order work is deferred from 1.
 - Dry run independently matched NSIS, current AppImage and QA Flatpak SHA-256, verified latest GitHub v1.0.1 assets and inspected the tag workflow. No tag or publication. Checked installed trace tooling without starting recording or prompting for UAC.
 
 - Release guard unit test verified exact three-asset staging and rejected missing runtime/Windows/AppImage approvals, wrong source/runtime, extra QA artifact and changed payload. Download Center filters explicitly QA-labelled releases and assets. Both Python test suites passed locally; no tagged CI workflow ran.
+
+- Release guard review: approval now matches a SHA-256 fingerprint of the Git candidate tree excluding the approval file itself. A stale fingerprint is rejected in the synthetic test. Required third-party notices are staged and checksummed with the packages. Official workflow paths were inspected; no tagged CI executed.

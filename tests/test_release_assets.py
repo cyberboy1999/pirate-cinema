@@ -12,10 +12,15 @@ class ReleaseAssetsTest(unittest.TestCase):
         approval = {
             "commit": runtime, "evidence": "Reviewed both backports",
             "windows_evidence": "FileIO and DPI accepted", "appimage_evidence": "Patched host verified",
+            "candidate_tree_sha256": "e" * 64,
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             incoming, output = root / "incoming", root / "publish"
+            notices = root / "THIRD_PARTY_NOTICES.md"
+            notices.write_text("Test notices", encoding="utf-8")
+            def validate(gate=approval, sha=source, tree="e" * 64):
+                verify(incoming, output, "1.0.2", sha, gate, tree, notices)
             for group, template in NAMES.items():
                 folder = incoming / group
                 folder.mkdir(parents=True)
@@ -27,19 +32,23 @@ class ReleaseAssetsTest(unittest.TestCase):
                               (dict(approval, appimage_evidence=None), source), (approval, "c" * 40),
                               (dict(approval, commit="d" * 64), source)):
                 with self.assertRaises(ValueError):
-                    verify(incoming, output, "1.0.2", sha, gate)
+                    validate(gate, sha)
                 self.assertFalse(output.exists())
+            with self.assertRaisesRegex(ValueError, "different candidate tree"):
+                validate(tree="f" * 64)
+            self.assertFalse(output.exists())
             extra = incoming / "flatpak-release" / "qa.flatpak"
             extra.write_bytes(b"qa")
             with self.assertRaises(ValueError):
-                verify(incoming, output, "1.0.2", source, approval)
+                validate()
             extra.unlink()
             path = incoming / "windows-release" / NAMES["windows-release"].format("1.0.2")
             path.write_bytes(b"changed")
             with self.assertRaises(ValueError):
-                verify(incoming, output, "1.0.2", source, approval)
+                validate()
             path.write_bytes(b"windows-release")
-            verify(incoming, output, "1.0.2", source, approval)
+            validate()
             self.assertEqual({p.name for p in output.iterdir()},
                              {name.format("1.0.2") for name in NAMES.values()}
-                             | {"SHA256SUMS", "BUILD_INFO.json"})
+                             | {"SHA256SUMS", "BUILD_INFO.json", notices.name})
+            self.assertIn(notices.name, (output / "SHA256SUMS").read_text())

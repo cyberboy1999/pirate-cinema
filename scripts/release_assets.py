@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -21,7 +22,19 @@ def receipt(path, source, runtime=None):
     return {"name": path.name, "sha256": digest, "source": source, "runtime": runtime}
 
 
-def verify(incoming, output, version, source, approval):
+def candidate_tree(source, approval_path):
+    root = Path(__file__).resolve().parents[1]
+    excluded = approval_path.resolve().relative_to(root).as_posix()
+    entries = subprocess.check_output(
+        ["git", "ls-tree", "-r", "-z", "--full-tree", source], cwd=root,
+    )
+    return hashlib.sha256(b"\0".join(
+        entry for entry in entries.split(b"\0")
+        if entry and entry.split(b"\t", 1)[1] != excluded.encode("utf-8")
+    )).hexdigest()
+
+
+def verify(incoming, output, version, source, approval, tree, notices):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[a-f0-9]{40}", source):
         raise ValueError("Invalid release version or source commit")
     runtime = approval.get("commit")
@@ -32,6 +45,8 @@ def verify(incoming, output, version, source, approval):
         evidence = approval.get(gate)
         if not isinstance(evidence, str) or not evidence.strip():
             raise ValueError(f"Release acceptance is missing: {gate}")
+    if approval.get("candidate_tree_sha256") != tree:
+        raise ValueError("Acceptance belongs to a different candidate tree")
     if {entry.name for entry in incoming.iterdir()} != set(NAMES):
         raise ValueError("Unexpected release artifact groups")
 
@@ -51,6 +66,10 @@ def verify(incoming, output, version, source, approval):
         records.append(record)
         files.append(path)
 
+    if notices.name != "THIRD_PARTY_NOTICES.md" or notices.is_symlink() or not notices.is_file() or not notices.stat().st_size:
+        raise ValueError("Release notices are missing or invalid")
+    records.append(receipt(notices, source))
+    files.append(notices)
     output.mkdir()
     for path in files:
         shutil.copyfile(path, output / path.name)
@@ -73,6 +92,9 @@ if __name__ == "__main__":
     elif operation == "verify":
         incoming, output, approval = map(Path, args)
         verify(incoming, output, os.environ["GITHUB_REF_NAME"].removeprefix("v"),
-               source, json.loads(approval.read_text(encoding="utf-8")))
+               source, json.loads(approval.read_text(encoding="utf-8")),
+               candidate_tree(source, approval), Path("THIRD_PARTY_NOTICES.md"))
+    elif operation == "fingerprint":
+        print(candidate_tree(source, Path(args[0])))
     else:
         raise ValueError(f"Unknown operation: {operation}")

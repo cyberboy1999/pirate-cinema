@@ -219,7 +219,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           title="Pirate Cinema $version"
           notes="docs/RELEASE_$version.md"
-          assets=("publish/Pirate-Cinema-Setup-$version-win-x64.exe" "publish/Pirate-Cinema-$version-x86_64.AppImage" "publish/Pirate-Cinema-$version-x86_64.flatpak" publish/SHA256SUMS publish/BUILD_INFO.json THIRD_PARTY_NOTICES.md)
+          assets=("publish/Pirate-Cinema-Setup-$version-win-x64.exe" "publish/Pirate-Cinema-$version-x86_64.AppImage" "publish/Pirate-Cinema-$version-x86_64.flatpak" publish/SHA256SUMS publish/BUILD_INFO.json publish/THIRD_PARTY_NOTICES.md)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo 'Release already exists; refusing to publish into an unverified asset set.' >&2
             exit 1
