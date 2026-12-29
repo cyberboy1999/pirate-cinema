@@ -155,3 +155,17 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Interactive handoff: in the disposable Sandbox open the verified NSIS, choose Russian then English in separate runs, inspect welcome/shortcuts/folder at the current guest scale, cancel before Install and verify no new app registration. Then complete one interactive guest install and reopen setup to check the stored default language. Keep seek/audio/resume/close and privileged FileIO ETL open.
 
 - Remaining interactive installer check: in disposable Sandbox select RU and EN separately, inspect Welcome, shortcuts and directory at current scale, cancel before Install and verify registry/files unchanged; complete one guest interactive install and reopen to verify the default language. Repeat visual checks at other DPI only in an authorized test VM. Windows playback seek/audio/resume/close is complete. Privileged FileIO remains open.
+
+## Combined release acceptance
+
+| Item | Evidence | Status |
+| --- | --- | --- |
+| Windows NSIS x64 | Installer source `716b151`, app `11a8129`; SHA-256 `cb51992eb0eaef06f709944e04a5bb4d548a291f114ea151c6f8023da33f816f` | Built and verified |
+| Windows runtime | 105 Rust and seven JS suites, 1.77 GiB dual Range peak 1441.5 MiB, owned ArtPlayer seek/audio/resume and normal exit | Passed |
+| Windows profile | Sandbox upgrade and uninstall preserved populated synthetic profile; Russian clean install observed on previous UTF-8 installer | Passed on those packages |
+| Windows interactive installer | Open `profile/rc-102-components-check.wsb`, choose RU then EN in separate launches, inspect Components and cancel before Install; use current guest scale and record it | Latest layout, English, cancel and additional DPI pending |
+| System-drive media file I/O | WPR returned `0x80070005`; no full FileIO trace for this build | Pending |
+| Linux Flatpak x86_64 | QA source `a282a3f`; SHA-256 `9c26698a6ef66a08cebcd9fc38e67cdaadfcf16ce710f6417cc7f0a684e8a1cf`; physical XWayland QA retained | Runtime gate open |
+| Linux AppImage | WSL startup artifact from `62622a2`, SHA-256 `58aee3739a18841682a5355a7f6b408aeb48ac3c1ef2ff79b6ced211c5c95488` | Earlier QA artifact; not a current release build |
+
+Recheck the signed Flathub ref and both patches when GNOME Platform 50 changes. Build final Linux artifacts against verified dependencies and confirm the local entry point in WSL. Native Wayland is deferred. Combined release remains NOT READY.
