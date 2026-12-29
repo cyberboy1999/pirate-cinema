@@ -168,3 +168,5 @@ Metadata JSON reads for the main catalog and the TVmaze fallback are bounded at 
 Consolidated a282a3f Flatpak includes the latest response bounds. Full offline Rust/JS, SHA and KDE XWayland entry-point smoke passed. README documents XWayland as the 1.0.2 compatibility launch; known native Wayland frame ordering moved to the next release by owner decision. Linux remains NOT READY because the published GNOME 50 runtime commit is unchanged and the GStreamer release gate remains. Windows follow-up is separate.
 
 - Verified archive SHA and the handoff manifest, fetched local bundle into refs/handoff/linux-9a7a3df and fast-forwarded the clean Windows checkout. Added Windows poster and restore checks plus localized NSIS pages and artwork. Kept Windows upgrades bound to the registered folder after review. Windows Cargo uses a new locked registry cache on Z: because the inherited vendor does not contain rusqlite 0.41.1.
+
+- Current Windows NSIS built and SHA verified. Preserved isolated playback and guest evidence. New Sandbox session started and connected through official CLI to continue upgrade and comparison.
