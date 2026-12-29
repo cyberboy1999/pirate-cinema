@@ -189,6 +189,24 @@ pub fn stop() {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn revoke_pairing() -> Result<(), String> {
+    let mut service = SERVICE.lock().map_err(|_| "Пульт занят")?;
+    let path = crate::desktop_engine::profile_dir()?.join("remote-token");
+    remove_pairing_token(&path)?;
+    service.take();
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn remove_pairing_token(path: &std::path::Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("Не удалось отозвать ссылку пульта: {error}")),
+    }
+}
+
 pub fn info() -> Option<RemoteInfo> {
     SERVICE.lock().ok()?.as_ref().map(|item| item.info.clone())
 }
@@ -486,6 +504,18 @@ const token='__TOKEN__',api=`/api/${token}/`,fmt=n=>{n=Math.max(0,Number(n)||0);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn revocation_removes_the_saved_link_credential() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("remote-token");
+        let previous = random_token().unwrap();
+        write_token(&path, &previous).unwrap();
+        remove_pairing_token(&path).unwrap();
+        assert!(!path.exists());
+        remove_pairing_token(&path).unwrap();
+    }
 
     #[test]
     fn pending_commands_are_bounded_and_resume_after_drain() {

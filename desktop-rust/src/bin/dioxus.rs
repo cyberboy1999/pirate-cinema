@@ -1828,10 +1828,24 @@ fn App() -> Element {
                     h2 { {language().pick("Веб пул", "Web remote")} }
                     img { src: "{info.qr_data_uri}", alt: language().pick("QR-код веб-пульта", "Web remote QR code") }
                     p { {language().pick("Отсканируйте QR-код телефоном в той же Wi-Fi сети.", "Scan the QR code with a phone on the same Wi-Fi network.")} }
+                    if cfg!(target_os = "linux") {
+                        p { {language().pick("Открывайте пульт только в доверенной сети Wi-Fi. Ссылка даёт доступ к управлению, соединение по HTTP не шифруется.", "Use the remote only on trusted Wi-Fi. The link allows control and the HTTP connection is unencrypted.")} }
+                    }
                     input { readonly: true, value: "{info.url}" }
                     div { class: "remote-actions",
                         button { class: "secondary", onclick: move |_| remote_modal.set(None), {language().pick("Закрыть", "Close")} }
                         button { class: "secondary", onclick: move |_| { remote_control::stop(); remote_modal.set(None); }, {language().pick("Выключить пульт", "Stop remote")} }
+                        if cfg!(target_os = "linux") {
+                            button { class: "secondary", onclick: move |_| {
+                                #[cfg(target_os = "linux")]
+                                {
+                                    if let Err(error) = remote_control::revoke_pairing() {
+                                        server.write().error = error;
+                                    }
+                                    remote_modal.set(None);
+                                }
+                            }, {language().pick("Выключить и отозвать ссылку", "Stop and revoke link")} }
+                        }
                     }
                 }
             }
