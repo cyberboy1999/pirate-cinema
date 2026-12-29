@@ -190,3 +190,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Added source-tree binding for release acceptance and a compact CachyOS AppImage acceptance guide. No Linux session or system update started.
 
 - Completed scoped local secrets audit and sanitized the WebKit QA trace finding. Retained only redacted audit reports and recorded third-party binary findings separately. No history rewrite or publication.
+
+- Classified WebKit handshake metadata and two FFmpeg PEM markers. The third FFmpeg string remains unresolved. Added a checksum-pinned redacted Git history gate to release CI.
