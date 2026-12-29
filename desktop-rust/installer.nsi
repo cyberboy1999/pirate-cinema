@@ -43,6 +43,7 @@ VIAddVersionKey "LegalCopyright" "Pirate Cinema contributors"
 !define MUI_LANGDLL_ALWAYSSHOW
 !define MUI_LANGDLL_INFO "Choose the installer language / Выберите язык установщика."
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_COMPONENTSPAGE_NODESC
 !insertmacro MUI_PAGE_COMPONENTS
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipUpgradeDirectory
 !insertmacro MUI_PAGE_DIRECTORY
@@ -55,9 +56,9 @@ VIAddVersionKey "LegalCopyright" "Pirate Cinema contributors"
 
 LangString WelcomeCopy ${LANG_RUSSIAN} "Установите или обновите Pirate Cinema. Медиатека, история просмотра и настройки сохраняются.$\r$\n$\r$\nНа следующих шагах можно выбрать ярлыки и папку установки."
 LangString WelcomeCopy ${LANG_ENGLISH} "Install or update Pirate Cinema. Your library, viewing history and settings are kept.$\r$\n$\r$\nChoose your shortcuts and installation folder on the following pages."
-LangString AppComponent ${LANG_RUSSIAN} "Pirate Cinema (обязательно)"
-LangString AppComponent ${LANG_ENGLISH} "Pirate Cinema (required)"
-LangString DesktopShortcut ${LANG_RUSSIAN} "Ярлык на рабочем столе"
+LangString AppComponent ${LANG_RUSSIAN} "Pirate Cinema"
+LangString AppComponent ${LANG_ENGLISH} "Pirate Cinema"
+LangString DesktopShortcut ${LANG_RUSSIAN} "Ярлык на рабочий стол"
 LangString DesktopShortcut ${LANG_ENGLISH} "Desktop shortcut"
 LangString StartShortcut ${LANG_RUSSIAN} "Ярлык в меню «Пуск»"
 LangString StartShortcut ${LANG_ENGLISH} "Start menu shortcut"
