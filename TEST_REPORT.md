@@ -645,3 +645,22 @@ AppImage b13afd5 HTTP Range smoke in a private loopback/Xvfb AppRun session chec
 Private Xvfb playback controls on current AppImage b13afd5: pointer seek through the progress bar completed at 11.936 s and then at 4.905 s (both ready state 4). The separate audio/fullscreen control showed the player selector change from track 1 eng to track 2 rus on the owned clip and logged fullscreen_request true followed by false. Both runs closed with exit 0. No audio output was recorded and no physical compositor state was asserted. Evidence: apprun-controls.PlHF8tll and apprun-audio-fullscreen.mrHKbMnI. Physical KDE XWayland remains the acceptance environment.
 
 Current AppImage b13afd5 private Xvfb scroll with 600 synthetic catalog cards and history rows: 240 scroll events, frame p95 22 ms (282 samples), timer p95 16 ms (94 samples). Settings, library, metadata and history matched the fixture. SQLite integrity passed and the app closed with exit 0. Evidence: apprun-scroll.D8UsnvTa. These values apply to the private virtual display.
+
+## Offline buffer-ledger check
+
+- Reviewed the four `desktop-rust/src/ram_budget.rs` unit tests and the related FX ledger assertions. `ram_budget.rs` caps the shared ledger at `HARD_LIMIT_BYTES = 1536 * MIB` with a 32 MiB headroom reserve at the hard cap. `fx_stream.rs` charges two 688 MiB caches, two 32 MiB picker arenas, 64 MiB of HLS slots and 32 MiB headroom against the same 1536 MiB ledger, and its related tests assert the 1536/32 MiB headroom and bounded reservation/release behavior. The ignored `large_owned_fixture_streams_and_refetches_evicted_bytes` test was inspected in source but not run in this step; it requires an owned fixture larger than 1536 MiB.
+- Ran one minimal offline buffer-accounting test command from HEAD `e3265d3` using the existing sibling `../target` and the pre-populated offline registry in `../cargo-sec-advisory`:
+
+```sh
+RUSTUP_HOME="$PWD/../rustup" CARGO_HOME="$PWD/../cargo-sec-advisory" \
+CARGO_TARGET_DIR="$PWD/../target" \
+PATH="$PWD/../rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH" \
+cargo test --locked --offline --manifest-path desktop-rust/Cargo.toml --lib ram_budget::tests
+```
+
+- Result: `Finished test profile [unoptimized + debuginfo] target(s) in 0.23s`; all four tests passed (`4 passed; 0 failed; 0 ignored; 0 measured; 99 filtered out; finished in 0.00s`):
+  - `ram_budget::tests::small_limits_keep_allocatable_space_and_bounded_arena`
+  - `ram_budget::tests::ledger_never_exceeds_allocation_limit_and_releases_cleanly`
+  - `ram_budget::tests::user_limit_is_clamped_to_agreed_cap`
+  - `ram_budget::tests::lowering_limit_stops_new_reservations_until_live_bytes_drain`
+- An earlier attempt against the older sibling `../cargo` registry stopped offline on missing `cookie v0.18.3`; no download was attempted. The existing `../cargo-sec-advisory` registry already contained the dependency, so no new full build or dependency download was needed. This is a unit-ledger result only: it does not establish actual process memory use, RSS, or real 1536 MiB saturation. Manual KDE/Flatpak/runtime/FFmpeg gates remain open.
