@@ -188,3 +188,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Added fail-closed combined release checks. Require reviewed GStreamer provenance plus Windows and AppImage acceptance before filling packaging/flatpak/release-runtime.json. Latest public assets and release scope unchanged.
 
 - Added source-tree binding for release acceptance and a compact CachyOS AppImage acceptance guide. No Linux session or system update started.
+
+- Completed scoped local secrets audit and sanitized the WebKit QA trace finding. Retained only redacted audit reports and recorded third-party binary findings separately. No history rewrite or publication.

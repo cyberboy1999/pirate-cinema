@@ -629,3 +629,5 @@ Owner decision at 18:16 EKT: native Wayland frame-order work is deferred from 1.
 - Release guard unit test verified exact three-asset staging and rejected missing runtime/Windows/AppImage approvals, wrong source/runtime, extra QA artifact and changed payload. Download Center filters explicitly QA-labelled releases and assets. Both Python test suites passed locally; no tagged CI workflow ran.
 
 - Release guard review: approval now matches a SHA-256 fingerprint of the Git candidate tree excluding the approval file itself. A stale fingerprint is rejected in the synthetic test. Required third-party notices are staged and checksummed with the packages. Official workflow paths were inspected; no tagged CI executed.
+
+- Secret audit: verified Gitleaks checksums, both local histories, candidate checkout, unreachable blobs, three unpacked packages and 56 isolated QA files. Sanitizer synthetic regression passed. The pinned FFmpeg string-scan signatures remain review items. No application/UI regression rerun.

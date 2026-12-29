@@ -23,6 +23,7 @@ jobs:
       - run: pnpm test
       - run: pnpm run lint
       - run: python3 -m unittest discover -s tests -p test_release_assets.py
+      - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
 
   windows:
     needs: quality
