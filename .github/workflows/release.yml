@@ -75,6 +75,8 @@ jobs:
           Copy-Item README.md,LICENSE,THIRD_PARTY_NOTICES.md stage/
           Copy-Item desktop-rust/patches/fx-torrent/LICENSE stage/FX-Torrent-LICENSE
           $makensis="$pwd\nsis-3.13\makensis.exe"
+          python scripts/check_nsis_locale.py $makensis
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS localization check failed' }
           & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" desktop-rust/installer.nsi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
