@@ -200,3 +200,5 @@ Follow-up AppRun smoke confirmed host GStreamer and videoparsersbad mapped durin
 Verified playback history restoration in isolated AppRun: resumed at saved 4 seconds, then exited normally and saved 8/18 seconds. Morning KDE acceptance and the Flatpak runtime gate remain open.
 
 Current AppImage HTTP Range/206 passed at start, midpoint and end of the owned fixture; no buffer code changed.
+
+Verified private Xvfb pointer seek in both directions, track 2 selection and fullscreen enter/exit requests on the current AppImage. Physical KDE and audible playback remain unverified.
