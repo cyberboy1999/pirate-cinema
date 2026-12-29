@@ -147,3 +147,5 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 - Consolidated source c9284e4 bundle and isolated tests complete. Latest 600-card timer p95 23/19 ms with matched history and settings, owned playback backward seek and close pass. Next bounded source-hardening item is the TvMazeProvider response reader. Runtime security and native presentation are still release gates.
 
 - TVmaze fallback and shared catalog JSON cap completed and tested in source. Include the patch in the next package if another QA candidate is commissioned. Keep latest qualified package c9284e4 provenance separate from the source checkpoint. Windows/NSIS acceptance remains separate.
+
+- Linux 1.0.2 compatibility path is explicit XWayland; owner deferred native frame-order work to the next release. Consolidated a282a3f Flatpak and synthetic XWayland entry smoke completed. Keep package QA-only pending a supported patched GStreamer runtime and document Windows/NSIS acceptance independently.
