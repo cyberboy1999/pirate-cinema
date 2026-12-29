@@ -2825,6 +2825,9 @@ fn launch_playback(
         return;
     }
     let generation = PLAYBACK_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    #[cfg(target_os = "linux")]
+    let stream_epoch = pirate_cinema_core::web_stream::begin_preparation();
+    #[cfg(not(target_os = "linux"))]
     let stream_epoch = pirate_cinema_core::web_stream::epoch();
     busy.set(true);
     spawn(async move {
@@ -2915,6 +2918,13 @@ fn launch_playback(
             pirate_cinema_core::web_stream::close();
             desktop_engine::shutdown();
             busy.set(false);
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if PLAYBACK_GENERATION.load(Ordering::Acquire) != generation {
+            if let Ok(Ok(playback)) = result {
+                pirate_cinema_core::web_stream::release(&playback.url);
+            }
             return;
         }
         match result {

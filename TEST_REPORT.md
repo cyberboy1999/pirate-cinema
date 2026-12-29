@@ -499,3 +499,9 @@ Built and verified the Flatpak from 4711c1e, SHA256 058971b79488c512a4368d6c974d
 Linux LAN remote link can now be revoked explicitly. Six local tests passed; median HTTP command RTT was 21.07 ms both before and after. The current QA Flatpak predates this source-only change.
 
 Both GitHub Actions workflows validated locally with immutable action refs and job-scoped write permissions. Seventeen download-center tests passed. No publishing workflow executed.
+
+## Playback generation and preflight guard
+
+Static review found two distinct issues. The preflight guard still matched torrent hashes against session URL prefixes after session IDs became opaque, so it could miss an already prepared stream. It now matches the internal source hash. Linux playback starts also used the same HLS preparation epoch until close, and completion could update the player after a newer request. Each new Linux preparation now invalidates older preparation work, and stale completion releases its own result without updating the newer UI state.
+
+Six web_stream unit tests passed, including superseded epoch rejection before opening a source. The isolated preflight entry-point check on a real owned MP4 and local seeded torrent passed in 11.10 s. It prepared HLS, got the expected preflight refusal, released the stream, and confirmed the hash no longer matched. The first fresh-metadata fixture variant timed out and two Xvfb OCR attempts could not reliably operate the button. The passing check used the same backend entry point as the button and known local metadata. Its temporary harness diff and logs are retained outside the source tree. No physical GUI timing race was reproduced. Desktop offline check/build passed. The existing QA Flatpak predates this change.

@@ -128,6 +128,7 @@ struct Service {
     sessions: Sessions,
 }
 struct Video {
+    source_hash: String,
     source: String,
     ram: ram::Cache,
     probe: Probe,
@@ -490,19 +491,28 @@ pub fn epoch() -> usize {
     EPOCH.load(Ordering::Acquire)
 }
 
+/// Supersede older preparation work without stopping the currently active stream.
+pub fn begin_preparation() -> usize {
+    EPOCH.fetch_add(1, Ordering::AcqRel) + 1
+}
+
 pub fn ram_stats() -> serde_json::Value {
     ram::stats_json()
 }
 
 pub(crate) fn has_playback(hash: &str) -> bool {
-    let prefix = format!("{hash}-");
     let Ok(service) = SERVICE.lock() else {
         return false;
     };
     service
         .as_ref()
         .and_then(|service| service.sessions.lock().ok())
-        .is_some_and(|sessions| sessions.items.keys().any(|key| key.starts_with(&prefix)))
+        .is_some_and(|sessions| {
+            sessions
+                .items
+                .values()
+                .any(|video| video.source_hash == hash)
+        })
 }
 
 fn playback_id() -> Result<String, String> {
@@ -543,6 +553,7 @@ pub fn prepare_at_observed(
     let probe = probe(&source, epoch)?;
     milestone("source_probe_done");
     let video = Arc::new(Video {
+        source_hash: hash.to_owned(),
         source,
         ram: ram::Cache::default(),
         probe,
@@ -641,6 +652,23 @@ pub fn close() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn new_preparation_rejects_the_older_epoch_before_opening_a_source() {
+        let older = super::begin_preparation();
+        let newer = super::begin_preparation();
+        assert_ne!(older, newer);
+        let mut entered = false;
+        let file = crate::VideoFile {
+            id: 0,
+            name: String::new(),
+            path: String::new(),
+            length: 0,
+        };
+        let result = super::prepare_at_observed("", &file, older, |_| entered = true);
+        assert!(result.is_err());
+        assert!(!entered);
+    }
+
     #[test]
     fn playback_ids_are_opaque_per_session() {
         let first = super::playback_id().unwrap();

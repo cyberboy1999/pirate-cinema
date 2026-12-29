@@ -126,3 +126,6 @@ Created codex/desktop-1.0.2-windows from the exported c13ed91 bundle. Carried ov
 
 - [x] Measure KDE frame extents and native GTK titlebar/input geometry.
 - [x] Verify packaged startup, Range/206 and backward seek after FX prefetch change.
+
+- [x] Verify current Flatpak backend socket availability without broadening permissions.
+- [x] Restore preflight exclusion for active source and ignore stale Linux playback preparation results.

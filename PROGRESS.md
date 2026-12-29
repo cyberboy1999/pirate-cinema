@@ -132,3 +132,5 @@ Verified KDE frame geometry and the startup Flatpak from 4711c1e. Packaged Watch
 LAN remote revocation implemented without changing the existing QR/HTTP protocol. Local duplicate report automation paused.
 
 Pinned seven upstream GitHub Actions references and narrowed release token write access to publication jobs.
+
+Verified default Flatpak Wayland-only socket exposure, kept explicit per-run XWayland. Fixed stale Linux preparation epochs and restored preflight source tracking with opaque HLS URLs; targeted unit and owned loopback checks passed.
