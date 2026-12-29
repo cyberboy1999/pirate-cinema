@@ -618,15 +618,22 @@ pub fn test_torznab(host: &str, key: &str) -> Result<(), String> {
         .timeout_global(Some(std::time::Duration::from_secs(15)))
         .build()
         .into();
-    let body = agent
+    const MAX_CAPS_BYTES: usize = 1024 * 1024;
+    let mut body = String::new();
+    let mut response = agent
         .get(format!("{endpoint}{separator}apikey={encoded_key}&t=caps"))
         .call()
-        .map_err(|error| format!("Jackett/Torznab РЅРµ РѕС‚РІРµС‡Р°РµС‚: {error}"))?
+        .map_err(|error| format!("Jackett/Torznab РЅРµ РѕС‚РІРµС‡Р°РµС‚: {error}"))?;
+    use std::io::Read;
+    response
         .body_mut()
-        .read_to_string()
-        .map_err(|error| {
-            format!("РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕС‡РёС‚Р°С‚СЊ РѕС‚РІРµС‚ Jackett/Torznab: {error}")
-        })?;
+        .as_reader()
+        .take(MAX_CAPS_BYTES as u64 + 1)
+        .read_to_string(&mut body)
+        .map_err(|_| "Torznab: не удалось прочитать ответ t=caps")?;
+    if body.len() > MAX_CAPS_BYTES {
+        return Err("Torznab: слишком большой ответ t=caps".into());
+    }
     if !body.contains("<caps") {
         return Err("Jackett/Torznab РІРµСЂРЅСѓР» РѕС‚РІРµС‚ Р±РµР· РѕРїРёСЃР°РЅРёСЏ РІРѕР·РјРѕР¶РЅРѕСЃС‚РµР№".into());
     }
@@ -1061,6 +1068,40 @@ mod identifier_tests {
             Some(hash)
         );
         assert!(normalize_info_hash("invalid").is_none());
+    }
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+#[test]
+fn torznab_connection_test_bounds_caps_response() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    for size in [32, 1024 * 1024, 1024 * 1024 + 1] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/api", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut client, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&client);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let body = format!("<caps>{}</caps>", " ".repeat(size - 13));
+            write!(
+                client,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            let _ = client.write_all(body.as_bytes());
+        });
+        let result = test_torznab(&endpoint, "synthetic-key");
+        server.join().unwrap();
+        assert_eq!(result.is_ok(), size <= 1024 * 1024);
     }
 }
 

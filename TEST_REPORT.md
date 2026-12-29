@@ -562,3 +562,16 @@ In Dioxus 0.7.10 the initial page sends initialize before opening the edits WebS
 One matched KDE XWayland A/B on unchanged Flatpak f562822, identical own synthetic 50-card snapshots, and Flatpak network isolation in both runs. The only application launch difference was GIO_USE_PROXY_RESOLVER=dummy in the second run. Neither run inherited proxy/no_proxy variables. With the default resolver, initial App render returned but WebKit emitted no first-frame events and the namespace recorded zero TCP active and passive opens across samples. With the dummy resolver, the counters recorded one active and one passive open, with two established TCP endpoints (both sides of one local connection); WebKit showed its first frames at 487.5 ms, scroll frame p95 22.0 ms (434 samples), and timer p95 15.0 ms (144 samples). SQLite integrity was OK in both copies. A separate no-GUI, network-isolated GIO probe with a fixed localhost WebSocket URL confirmed that default lookup failed and the process-local dummy resolver returned a direct route. No external traffic or proxy addresses, route strings or credentials were collected.
 
 This establishes that the resolver choice causes the blank-window symptom in this isolated KDE QA harness. It does not establish a defect in normal Flatpak network mode, the user's VPN, or native Wayland playback. The per-process override is optional in the isolated benchmark runner only. Product source, packages, VPN, host settings and sandbox permissions are unchanged. Evidence: proxy-loopback-qa/paired.nIstOv8i.
+
+### Physical KDE XWayland profile comparison
+
+Same f562822 QA package, four fresh isolated Flatpak instances, 1440 × 900 client geometry, 20 seconds each, and a process-local direct GIO resolver under Flatpak network isolation. One run per row. Frame and timer percentiles use only batches with actual scroll. Peaks include the app, WebKit Web and WebKit Network processes.
+
+| Profile | Frames p95 ms (n) | UI timer p95 ms | Peak RSS MiB | Peak PSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| clean-50 | 21.0 (498) | 17.0 | 488.0 | 362.2 |
+| migrated-50 | 21.0 (495) | 16.0 | 499.6 | 381.0 |
+| clean-600 | 24.0 (450) | 21.0 | 535.8 | 410.0 |
+| migrated-600 | 24.0 (449) | 21.0 | 540.0 | 413.2 |
+
+Each copied profile passed SQLite integrity; engine library and history rows and original settings values remained equal. Flatpak instance IDs were distinct and cleanup was confirmed before the next start. PID namespace inode was reused by the kernel for the sequential runs. One metadata-only flatpak enter probe raced startup; later observations recovered window geometry and namespace metadata. No extra scroll pass was performed. At 600 cards UI timer p95 was 21 ms for both profiles, above the 20 ms reference. The 50-card peak PSS was 18.8 MiB higher with history in this single pair; this is a measured difference, not a confirmed repeatable regression. The data cover isolated KDE XWayland only.
