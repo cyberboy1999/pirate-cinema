@@ -22,6 +22,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm run lint
+      - run: python3 -m unittest discover -s tests -p test_release_assets.py
 
   windows:
     needs: quality
@@ -78,10 +79,15 @@ jobs:
           python scripts/check_nsis_locale.py $makensis
           if ($LASTEXITCODE -ne 0) { throw 'NSIS localization check failed' }
           & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" desktop-rust/installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
+          python scripts/release_assets.py stamp "Pirate-Cinema-Setup-$version-win-x64.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-release
-          path: Pirate-Cinema-Setup-*-win-x64.exe
+          path: |
+            Pirate-Cinema-Setup-*-win-x64.exe
+            provenance.json
+          if-no-files-found: error
 
   linux:
     needs: quality
@@ -125,10 +131,12 @@ jobs:
           mkdir -p release-linux
           chmod 755 desktop-rust/packaging/*.sh
           desktop-rust/packaging/build-appimage.sh "$version" desktop-rust/target/release/pirate-cinema release-linux "$PWD/linuxdeploy-x86_64.AppImage" "$PWD/appimagetool-x86_64.AppImage"
+          python3 scripts/release_assets.py stamp "release-linux/Pirate-Cinema-$version-x86_64.AppImage"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-release
           path: release-linux/*
+          if-no-files-found: error
 
   flatpak:
     needs: quality
@@ -149,10 +157,16 @@ jobs:
           desktop-file-validate packaging/flatpak/*.desktop
           appstreamcli validate --no-net packaging/flatpak/*.metainfo.xml
           packaging/flatpak/build.sh "$RUNNER_TEMP/flatpak"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop-rust/Cargo.toml | head -1)
+          runtime=$(flatpak --user info --show-commit runtime/org.gnome.Platform/x86_64/50)
+          python3 scripts/release_assets.py stamp "$RUNNER_TEMP/flatpak/Pirate-Cinema-$version-x86_64.flatpak" "$runtime"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: flatpak-release
-          path: ${{ runner.temp }}/flatpak/*.flatpak
+          path: |
+            ${{ runner.temp }}/flatpak/*.flatpak
+            ${{ runner.temp }}/flatpak/provenance.json
+          if-no-files-found: error
 
   arch-smoke:
     needs: linux
@@ -195,14 +209,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          path: publish
-          merge-multiple: true
-      - name: Create combined checksums
-        run: |
-          cd publish
-          rm -f SHA256SUMS
-          sha256sum Pirate-Cinema-* > SHA256SUMS
-          cat SHA256SUMS
+          path: incoming
+      - name: Verify release allowlist, provenance, SHA-256 and runtime approval
+        run: python3 scripts/release_assets.py verify incoming publish packaging/flatpak/release-runtime.json
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -210,11 +219,12 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           title="Pirate Cinema $version"
           notes="docs/RELEASE_$version.md"
+          assets=("publish/Pirate-Cinema-Setup-$version-win-x64.exe" "publish/Pirate-Cinema-$version-x86_64.AppImage" "publish/Pirate-Cinema-$version-x86_64.flatpak" publish/SHA256SUMS publish/BUILD_INFO.json THIRD_PARTY_NOTICES.md)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" publish/* THIRD_PARTY_NOTICES.md --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file "$notes"
+            echo 'Release already exists; refusing to publish into an unverified asset set.' >&2
+            exit 1
           else
-            gh release create "$GITHUB_REF_NAME" publish/* THIRD_PARTY_NOTICES.md \
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag \
               --title "$title" \
               --notes-file "$notes"
           fi

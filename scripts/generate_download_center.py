@@ -18,7 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 REPOS = {"desktop": "cyberboy1999/pirate-cinema", "android": "cyberboy1999/pirate-cinema-android"}
 START, END = "<!-- DOWNLOAD_CENTER_START -->", "<!-- DOWNLOAD_CENTER_END -->"
-NIGHTLY = re.compile(r"nightly|snapshot|(?:^|[-_ ])(?:alpha|beta|rc|dev)(?:\d|[-_. ]|$)", re.I)
+NIGHTLY = re.compile(r"nightly|snapshot|(?:^|[-_ ])(?:alpha|beta|rc|dev|qa)(?:\d|[-_. ]|$)", re.I)
 FORMATS = (".tar.gz", ".tar.xz", ".appimage", ".flatpak", ".exe", ".msi", ".zip", ".deb", ".rpm", ".apk", ".apks", ".xapk")
 THEME = {}
 
@@ -80,7 +80,7 @@ def safe_url(url, repo, download=False):
 
 def classify(name, edition):
     lower = name.lower()
-    if re.search(r"debug|symbols|\.pdb|checksum|sha\d|signature|\.sig|\.asc|source|sbom|vc[_-]?redist|ffmpeg|(?:^|[-_])(?:tests?|runtime|dependencies)(?:[-_.]|$)", lower):
+    if re.search(r"debug|symbols|\.pdb|checksum|sha\d|signature|\.sig|\.asc|source|sbom|vc[_-]?redist|ffmpeg|(?:^|[-_])(?:qa|tests?|runtime|dependencies)(?:[-_.]|$)", lower):
         return None
     fmt = next((f for f in FORMATS if lower.endswith(f)), None)
     if not fmt:

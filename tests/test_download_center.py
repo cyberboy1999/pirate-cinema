@@ -47,6 +47,7 @@ class DownloadCenterTests(unittest.TestCase):
         )
 
     def test_service_files_and_cross_platform_excluded(self):
+        self.assertIsNone(dc.classify('Pirate-Cinema-QA-1.0.2-x86_64.flatpak', 'desktop'))
         for name in ['SHA256SUMS', 'Cinema-debug-win-x64.zip', 'Cinema-win-x64.exe.sig', 'Cinema-symbols-linux.tar.gz', 'source-linux.zip', 'README.md', 'Cinema.apk', 'VC_redist.x64.exe', 'ffmpeg-win-x64.zip', 'Cinema-tests-linux-x64.tar.gz']:
             self.assertIsNone(dc.classify(name, 'desktop'))
         self.assertIsNone(dc.classify('Cinema-win-x64.exe', 'android'))
@@ -65,6 +66,7 @@ class DownloadCenterTests(unittest.TestCase):
         self.assertNotIn('[SHA-256]', block)
 
     def test_only_stable_releases(self):
+        self.assertIsNone(dc.normalize_release(dc.REPOS['desktop'], release(tag='v1.0.2-qa'))['release'])
         for changes in [{'prerelease': True}, {'draft': True}, {'tag_name': 'nightly'}, {'name': 'v2.0-rc.1'}, {'name': 'snapshot'}]:
             self.assertIsNone(dc.normalize_release(dc.REPOS['desktop'], dict(release(), **changes))['release'])
 

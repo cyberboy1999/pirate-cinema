@@ -1,0 +1,78 @@
+"""Verify same-run desktop release artifacts before they can be published."""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+NAMES = {
+    "windows-release": "Pirate-Cinema-Setup-{}-win-x64.exe",
+    "linux-release": "Pirate-Cinema-{}-x86_64.AppImage",
+    "flatpak-release": "Pirate-Cinema-{}-x86_64.flatpak",
+}
+
+
+def receipt(path, source, runtime=None):
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"name": path.name, "sha256": digest, "source": source, "runtime": runtime}
+
+
+def verify(incoming, output, version, source, approval):
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[a-f0-9]{40}", source):
+        raise ValueError("Invalid release version or source commit")
+    runtime = approval.get("commit")
+    evidence = approval.get("evidence")
+    if not re.fullmatch(r"[a-f0-9]{64}", runtime or "") or not isinstance(evidence, str) or not evidence.strip():
+        raise ValueError("Flatpak runtime approval is missing")
+    for gate in ("windows_evidence", "appimage_evidence"):
+        evidence = approval.get(gate)
+        if not isinstance(evidence, str) or not evidence.strip():
+            raise ValueError(f"Release acceptance is missing: {gate}")
+    if {entry.name for entry in incoming.iterdir()} != set(NAMES):
+        raise ValueError("Unexpected release artifact groups")
+
+    records = []
+    files = []
+    for group, template in NAMES.items():
+        folder = incoming / group
+        path = folder / template.format(version)
+        metadata = folder / "provenance.json"
+        if folder.is_symlink() or {entry.name for entry in folder.iterdir()} != {path.name, metadata.name}:
+            raise ValueError(f"Unexpected files in {group}")
+        if any(f.is_symlink() or not f.is_file() or not f.stat().st_size for f in (path, metadata)):
+            raise ValueError(f"Missing, empty or linked file in {group}")
+        record = receipt(path, source, runtime if group == "flatpak-release" else None)
+        if json.loads(metadata.read_text(encoding="utf-8")) != record:
+            raise ValueError(f"Checksum or provenance mismatch in {group}")
+        records.append(record)
+        files.append(path)
+
+    output.mkdir()
+    for path in files:
+        shutil.copyfile(path, output / path.name)
+    (output / "SHA256SUMS").write_text(
+        "".join(f"{r['sha256']}  {r['name']}\n" for r in records), encoding="ascii"
+    )
+    (output / "BUILD_INFO.json").write_text(
+        json.dumps({"assets": records, "acceptance": approval}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    operation, *args = sys.argv[1:]
+    source = os.environ["GITHUB_SHA"]
+    if operation == "stamp":
+        path = Path(args[0])
+        record = receipt(path, source, args[1] if len(args) == 2 else None)
+        path.with_name("provenance.json").write_text(json.dumps(record), encoding="utf-8")
+    elif operation == "verify":
+        incoming, output, approval = map(Path, args)
+        verify(incoming, output, os.environ["GITHUB_REF_NAME"].removeprefix("v"),
+               source, json.loads(approval.read_text(encoding="utf-8")))
+    else:
+        raise ValueError(f"Unknown operation: {operation}")
