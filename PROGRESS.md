@@ -206,3 +206,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Fixed the NVENC probe minimum frame error with one 640×360 synthetic frame, preserving the existing five-second timeout and UHD encoding settings. The RTX 4060 accepted this probe, encoded 4K HLS, and the same app fell back to libx264 at 4K after an injected hardware-segment failure. Added a Windows CI cross-build of the pinned FFmpeg sources and paired source archive.
 
 - Verified the final NVENC QA NSIS in Sandbox and reran the checked-in FFmpeg recipe locally. The recipe reproduced the tested FFmpeg executable byte for byte. Release approval remains empty; no package was published.
+
+- Rechecked the release inputs at a08c556. The current QA NSIS, AppImage and Flatpak match their recorded digests. The Linux KDE audio commit 8d42523 is absent from this repository and no matching bundle was found in the Windows handoff locations checked. A final AppImage build is deferred until that commit can be verified and integrated.

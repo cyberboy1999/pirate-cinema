@@ -201,3 +201,9 @@ When Linux becomes available, copy `Pirate-Cinema-KDE-Audio.bundle` and its Linu
 - A Windows plus AppImage release requires an explicit scope decision and matching evidence for both packages. Flatpak stays in QA until the signed runtime carries both verified GStreamer fixes. Release approvals and public distribution were unchanged.
 
 For alternate DPI, use the same QA installer hash in a fresh Windows Sandbox and change DPI only inside the guest, if supported. At a different measured scaling setting, open RU then EN Components and Install Location; verify all three components, directory and bottom controls fit. Cancel both runs before install and check that registration remains absent. This is separate from the existing 2032×1142 visual result and from the silent upgrade test.
+
+### Next cross-platform acceptance
+
+1. Transfer the Linux KDE audio bundle and its SHA-256 file. Follow the earlier verification and fresh-ref steps and review the exact 8d42523 ancestry and diff.
+2. Build the AppImage from the resulting integrated tree. Record the new package SHA and app source. Use existing CachyOS evidence if it identifies that exact package and the installed signed codec stack; otherwise use the one fixture run in docs/CACHYOS_ACCEPTANCE.md after verifying both GStreamer fixes.
+3. Keep Flatpak in QA until verified fixes are present in its signed runtime. The tested NVENC Windows package is preserved in ../ffmpeg-source-win64-qa. Alternate DPI requires a visible guest session. A complete C: FileIO check requires an authorized recorder; the existing WPR denial and scoped storage test remain documented.
