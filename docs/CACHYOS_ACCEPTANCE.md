@@ -47,6 +47,17 @@ printf 'Логи: %s\n' "$work"
 
 Этот прогон проверяет AppImage и системные кодеки CachyOS. Гейт отдельного Flatpak остаётся открытым.
 
+## Если запуск останавливается в AppImageLauncher
+
+Для проверенного AppImage с SHA-256 `ea6f82684dbc65b281dc939cf060701cc9a4e9f58143a3c035cc950adfff6e99` есть резервная точка входа. После проверки суммы и запуска локального сида из инструкции выше используйте следующие две команды вместо строки запуска AppImage. Утилита `unsquashfs` должна быть уже установлена. Команды извлекают только этот пакет в отдельную папку и сохраняют тот же тестовый профиль.
+
+```bash
+unsquashfs -o 944632 -d "$work/AppDir" ./Pirate-Cinema-1.0.2-x86_64.AppImage
+GDK_BACKEND=x11 "$work/AppDir/AppRun" --xwayland >"$work/app.log" 2>&1
+```
+
+Запишите, какой из двух способов использовался. Ночной тест подтвердил воспроизведение и закрытие извлечённого AppRun в приватном Xvfb. Проверка штатного запуска AppImage и физического вывода KDE остаётся частью утреннего прогона.
+
 ### Qualification by host
 
 - CachyOS KDE under XWayland has the owner's physical 432-second playback result at Linux commit `ec6bb77`. For the exact AppImage hash above, record `ffmpeg -version`, `pacman -Q webkit2gtk-4.1 gtk3` and the GStreamer package/plugin checks above. Use signed distribution packages and record the plugin revisions and origins alongside the artifact hash. The existing physical playback result does not contain this complete receipt.

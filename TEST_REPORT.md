@@ -632,6 +632,49 @@ Owner decision at 18:16 EKT: native Wayland frame-order work is deferred from 1.
 
 - Secret audit: verified Gitleaks checksums, both local histories, candidate checkout, unreachable blobs, three unpacked packages and 56 isolated QA files. Sanitizer synthetic regression passed. The pinned FFmpeg string-scan signatures remain review items. No application/UI regression rerun.
 
+## CachyOS AppImage handoff verification
+
+All 11 listed checksums matched on the read-only NTFS source and Btrfs copy. Git bundle verified and imported into a separate repository from integration checkpoint 04f3191. AppImage b13afd5 first emitted WebView frames and played the owned clip after extraction in private Xvfb on CachyOS; SQLite integrity passed and 8/18 seconds were persisted. The normal AppImage launch stopped in the host AppImageLauncher integration in this private environment, and normal close was not verified. Physical KDE, seek, track switching, fullscreen and reopening remain part of the one owner acceptance run.
+
+Follow-up private Xvfb run checked two previously missing observations. The owned clip played in the extracted AppRun. The running process namespace mapped host GStreamer 1.28.10 and libgstvideoparsersbad.so from /usr/lib. The run did not show libgstmpegtsdemux.so in its sampled process maps. A targeted WM_DELETE_WINDOW was sent to the QA window and the app exited with code 0; SQLite integrity passed and 4/18 seconds persisted. Physical KDE, native AppImage launcher, seek, track switching, fullscreen and reopening remain outside this run. Evidence is in apprun-lifecycle.Qz31YI4l.
+
+Repeated AppRun in private Xvfb with a copy of the previous synthetic playback history and a freshly started loopback seed. The player emitted seeking/seeked at 4.000 seconds, then playing at 4.026 seconds. It exited with code 0 on WM_DELETE_WINDOW, persisted 8/18 seconds, and SQLite integrity_check returned ok. This verifies restoration of the saved playback position through the owned fixture; it does not exercise user-initiated bidirectional seek or native desktop presentation. Evidence: apprun-resume.bbEs1vEq.
+
+AppImage b13afd5 HTTP Range smoke in a private loopback/Xvfb AppRun session checked 64-byte ranges at offset zero, midpoint and end of the owned 560171-byte fixture. All returned HTTP 206 with exact Content-Range and identical bytes. The app closed with exit 0. Evidence: apprun-range.PIfn3aH5. The 1536 MiB source cap is unchanged; this short clip does not measure saturation.
+
+Private Xvfb playback controls on current AppImage b13afd5: pointer seek through the progress bar completed at 11.936 s and then at 4.905 s (both ready state 4). The separate audio/fullscreen control showed the player selector change from track 1 eng to track 2 rus on the owned clip and logged fullscreen_request true followed by false. Both runs closed with exit 0. No audio output was recorded and no physical compositor state was asserted. Evidence: apprun-controls.PlHF8tll and apprun-audio-fullscreen.mrHKbMnI. Physical KDE XWayland remains the acceptance environment.
+
+Current AppImage b13afd5 private Xvfb scroll with 600 synthetic catalog cards and history rows: 240 scroll events, frame p95 22 ms (282 samples), timer p95 16 ms (94 samples). Settings, library, metadata and history matched the fixture. SQLite integrity passed and the app closed with exit 0. Evidence: apprun-scroll.D8UsnvTa. These values apply to the private virtual display.
+
+## Offline buffer-ledger check
+
+- Reviewed the four `desktop-rust/src/ram_budget.rs` unit tests and the related FX ledger assertions. `ram_budget.rs` caps the shared ledger at `HARD_LIMIT_BYTES = 1536 * MIB` with a 32 MiB headroom reserve at the hard cap. `fx_stream.rs` charges two 688 MiB caches, two 32 MiB picker arenas, 64 MiB of HLS slots and 32 MiB headroom against the same 1536 MiB ledger, and its related tests assert the 1536/32 MiB headroom and bounded reservation/release behavior. The ignored `large_owned_fixture_streams_and_refetches_evicted_bytes` test was inspected in source but not run in this step; it requires an owned fixture larger than 1536 MiB.
+- Ran one minimal offline buffer-accounting test command from HEAD `e3265d3` using the existing sibling `../target` and the pre-populated offline registry in `../cargo-sec-advisory`:
+
+```sh
+RUSTUP_HOME="$PWD/../rustup" CARGO_HOME="$PWD/../cargo-sec-advisory" \
+CARGO_TARGET_DIR="$PWD/../target" \
+PATH="$PWD/../rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH" \
+cargo test --locked --offline --manifest-path desktop-rust/Cargo.toml --lib ram_budget::tests
+```
+
+- Result: `Finished test profile [unoptimized + debuginfo] target(s) in 0.23s`; all four tests passed (`4 passed; 0 failed; 0 ignored; 0 measured; 99 filtered out; finished in 0.00s`):
+  - `ram_budget::tests::small_limits_keep_allocatable_space_and_bounded_arena`
+  - `ram_budget::tests::ledger_never_exceeds_allocation_limit_and_releases_cleanly`
+  - `ram_budget::tests::user_limit_is_clamped_to_agreed_cap`
+  - `ram_budget::tests::lowering_limit_stops_new_reservations_until_live_bytes_drain`
+- An earlier attempt against the older sibling `../cargo` registry stopped offline on missing `cookie v0.18.3`; no download was attempted. The existing `../cargo-sec-advisory` registry already contained the dependency, so no new full build or dependency download was needed. This is a unit-ledger result only: it does not establish actual process memory use, RSS, or real 1536 MiB saturation. Manual KDE/Flatpak/runtime/FFmpeg gates remain open.
+
+The existing loopback-only run of large_owned_fixture_streams_and_refetches_evicted_bytes finished successfully in 253.16 seconds, verifying streaming past 1536 MiB, eviction and refetch. Peak charged buffer bytes for one session were 755761152. This is the test ledger's peak, not whole-process RSS. The same run passed four ledger tests and the buffer/headroom test. Log: FX_BUFFER_TESTS.log in the local CachyOS handoff.
+
+Owner-authorized visible KDE XWayland run used the extracted AppRun from the verified b13afd5 AppImage and a separate QA profile. Window 1440 × 900 appeared, the owned clip reached playing, the app exited 0, and SQLite retained 18/18 seconds with integrity ok. No seeked or fullscreen_request events and no saved audio selection were observed. Those controls, normal AppImageLauncher entry, and subjective physical frame smoothness remain unverified in this run. Evidence: cachyos-handoff-04f3191/kde-final.fwfAVkly.
+
+Owner confirmed visibility of the persistent QA window on physical KDE XWayland (XID 27262979, desktop 0). The owned long clip played and the built-in backward-seek probe moved from 30.028 s to 10.065 s. Scroll input moved the page. Attempted pointer seek and audio/fullscreen controls did not yield confirming events or persisted audio selection. QA window remains open. Subjective output awaits owner observation.
+
+Owner observation at 08:17 EKT for the visible XWayland AppRun session: no visible frame jumps. Audio was not confirmed. Physical pointer seek, audio selection and fullscreen transitions lacked confirming events. The QA window closed via WM_DELETE_WINDOW; the scoped runner returned 0 and SQLite integrity was OK. No restart. Evidence: kde-observe.k65eZlJq.
+
+KDE XWayland audio follow-up: the owner did not hear the QA tone. The measured QA PulseAudio sink-input was unmuted and uncorked, routed to IEC958 with a nonzero monitored peak of approximately -35 dBFS. The physical speaker output and exact cause remain unverified. No system sound settings were changed. The QA process closed normally with runner exit 0.
+
 - Rechecked the preserved QA bytes against the handoff manifest, including NSIS `cb51992e`, AppImage `ea6f8268` and QA Flatpak `9c26698a`. No package or playback regression suite was rerun. Owner-reported Linux evidence at `ec6bb77`: KDE XWayland, 432 seconds without frame spikes; nonzero audio on IEC958 while NVIDIA AD107 was expected. The report does not establish NVIDIA output or bind the Linux source and host GStreamer to the exact AppImage SHA. Native Wayland remains deferred.
 
 - FFmpeg 9.1 QA NSIS compiled with NSIS /WX (61,332,287 bytes, SHA-256 `4d38bc2399df142cd721525d3c21a86ecde919be7a4d2ef8c176ecb42931f7f6`). 7-Zip extraction verified the app binary, FFmpeg and notices against staging. The extracted FFmpeg accepted the RAM bridge's software encoder options on the owned H.264/AAC fixture served over isolated loopback. Three in-memory MPEG-TS outputs at starts 0, 12 and 3 seconds decoded successfully with audio maps 1, 2 and 1. Four HTTP 206 responses were observed. This was the FFmpeg subprocess path, without ArtPlayer/WebView, an installer run, NVENC runtime coverage or a full system-drive FileIO trace. Local harness and build receipts are in `../ffmpeg-91-qa`.

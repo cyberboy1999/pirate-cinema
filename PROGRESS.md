@@ -193,6 +193,28 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 
 - Classified WebKit handshake metadata and two FFmpeg PEM markers. The third FFmpeg string remains unresolved. Added a checksum-pinned redacted Git history gate to release CI.
 
+Imported the Windows QA handoff on Btrfs and verified current AppImage playback in private Xvfb. The extracted FFmpeg in NSIS matches the upstream ffmpeg-static release byte for byte. Meaning of the redacted match remains open. GNOME 50 runtime unchanged. See CACHYOS_ACCEPTANCE.md for the physical KDE run.
+
+Follow-up AppRun smoke confirmed host GStreamer and videoparsersbad mapped during owned playback, then normal exit on WM_DELETE_WINDOW with intact SQLite. Added a checksum-specific AppRun fallback to the morning acceptance instructions. Physical KDE acceptance and the Flatpak runtime gate remain open.
+
+Verified playback history restoration in isolated AppRun: resumed at saved 4 seconds, then exited normally and saved 8/18 seconds. Morning KDE acceptance and the Flatpak runtime gate remain open.
+
+Current AppImage HTTP Range/206 passed at start, midpoint and end of the owned fixture; no buffer code changed.
+
+Verified private Xvfb pointer seek in both directions, track 2 selection and fullscreen enter/exit requests on the current AppImage. Physical KDE and audible playback remain unverified.
+
+Current AppImage 600-card private Xvfb scroll passed with frame p95 22 ms and matching profile data. Physical KDE and patched Flatpak runtime remain outstanding.
+
+- Ran the minimal offline buffer-accounting check from HEAD `e3265d3` using existing sibling `../target` and pre-populated `../cargo-sec-advisory`: `RUSTUP_HOME="$PWD/../rustup" CARGO_HOME="$PWD/../cargo-sec-advisory" CARGO_TARGET_DIR="$PWD/../target" PATH="$PWD/../rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$PATH" cargo test --locked --offline --manifest-path desktop-rust/Cargo.toml --lib ram_budget::tests`. Result: test profile finished in 0.23s; all four `ram_budget` tests passed (`4 passed; 0 failed; 0 ignored; 99 filtered out`). Reviewed related FX 1536 MiB ledger assertions; the ignored large owned-fixture test was not rerun. This verifies ledger unit behavior only, not actual process memory or saturation. Remaining manual KDE/Flatpak/runtime/FFmpeg gates stay open.
+
+Confirmed the terminal result of the existing large owned-fixture FX-Torrent run; no duplicate test was started. Follow-up FFmpeg extraction did not reproduce the original scanner's marker ordinals, so the redacted match remains unresolved. GNOME 50 is unchanged. The physical KDE XWayland acceptance still requires the owner.
+
+Visible KDE XWayland playback and normal close passed through extracted AppRun. Physical observations and player control acceptance remain open.
+
+Owner reported no visible frame jumps in the physical KDE XWayland AppRun session. Scoped shutdown succeeded. Remaining player controls and sound were not confirmed in KDE; Flatpak GStreamer fixes remain unverified.
+
+Audio remains unconfirmed at the physical output. QA received a nonzero signal on IEC958 and shut down before the Windows reboot.
+
 - Revalidated the Windows-to-Linux QA handoff at `04f3191`: all 11 listed SHA-256 entries passed and Git verified the bundled branch and full history. The owner reported 432 seconds without frame spikes on physical KDE XWayland at Linux `ec6bb77`. Native Wayland remains deferred. Linux `8d42523` (audio follow-up) was not imported; neither Linux commit resolves in this Windows repository.
 
 - Evaluated Gyan FFmpeg 9.1 as a Windows replacement and built a separate NSIS QA candidate in `../ffmpeg-91-qa`. The current release pin remains under review while corresponding-source coverage and end-to-end app acceptance are pending. The previous packages and release approvals were preserved.
