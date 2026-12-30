@@ -200,3 +200,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Ran the application extracted from the FFmpeg 9.1 QA NSIS in a fresh synthetic profile with onboarding preset and a migration marker. ArtPlayer seek, second audio, normal exit and restart/resume passed. Both runs observed the process image at the checksum-verified packaged FFmpeg path. The current release pin remains pending corresponding-source coverage.
 
 - Passed the FFmpeg 9.1 QA NSIS silent upgrade in disposable Windows Sandbox. Verified both installers inside the guest, installed 1.0.1, upgraded to 1.0.2, verified the installed app and FFmpeg hashes, uninstalled, and confirmed the preserved synthetic SQLite and settings are byte-identical.
+
+- Cross-built Windows x64 FFmpeg 9.1 in Ubuntu WSL with the upstream signed tarball, pinned x264 and NVENC headers and a user-local, version-pinned MinGW toolchain. Packaged a new QA installer, verified the extracted payload and passed actual ArtPlayer playback/restart. Previous FFmpeg 9.1 QA NSIS clean install and uninstall passed in a separate Sandbox. See TEST_REPORT.md for scope and remaining checks.
