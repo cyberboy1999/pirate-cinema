@@ -658,3 +658,5 @@ Owner decision at 18:16 EKT: native Wayland frame-order work is deferred from 1.
 - Alternate-DPI guest `c8dfdafe-4141-40de-93cc-5fa0d66cbbd9` is connected with networking and clipboard redirection disabled. The host-verified NSIS SHA is `9d9b0744f75d619b6c61519a061f7941a5128487ea4431b4b77fe10f1091cd5d`. Installer launch, measured guest DPI and cancellation on this guest are pending.
 
 - The owner reported that Windows Sandbox would not allow changing display settings in the connected QA guest. Alternate DPI was not tested. No host display settings were changed.
+
+- With owner authorization, confirmed that the installed Windows copy is 1.0.1 and closed, with host AppliedDPI 120 (125% configured). A private NTFS backup on Z: verified 247 file checksums and four SQLite databases; rollback instructions accompany it. The checksum-verified QA installer was opened for visual inspection only. Installation is pending separate owner confirmation.
