@@ -24,7 +24,7 @@
       "assets": [
         {
           "architecture": "x64",
-          "downloads": 0,
+          "downloads": 4,
           "format": "EXE",
           "name": "Pirate-Cinema-Setup-1.0.1-win-x64.exe",
           "platform": "Windows",
@@ -34,7 +34,7 @@
         },
         {
           "architecture": "x64",
-          "downloads": 0,
+          "downloads": 5,
           "format": "APPIMAGE",
           "name": "Pirate-Cinema-1.0.1-x86_64.AppImage",
           "platform": "Linux",
