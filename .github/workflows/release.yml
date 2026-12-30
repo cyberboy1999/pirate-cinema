@@ -194,6 +194,7 @@ jobs:
           mv "$RUNNER_TEMP/flatpak/Pirate-Cinema-$version-x86_64.flatpak" "$RUNNER_TEMP/flatpak/Pirate-Cinema-QA-$version-x86_64.flatpak"
           python3 scripts/release_assets.py stamp "$RUNNER_TEMP/flatpak/Pirate-Cinema-QA-$version-x86_64.flatpak" "$runtime"
           cp packaging/flatpak/README.md "$RUNNER_TEMP/flatpak/QA-README.md"
+          (cd "$RUNNER_TEMP/flatpak" && sha256sum "Pirate-Cinema-QA-$version-x86_64.flatpak" > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: flatpak-qa
@@ -201,6 +202,7 @@ jobs:
             ${{ runner.temp }}/flatpak/*.flatpak
             ${{ runner.temp }}/flatpak/provenance.json
             ${{ runner.temp }}/flatpak/QA-README.md
+            ${{ runner.temp }}/flatpak/SHA256SUMS
           if-no-files-found: error
 
   arch-smoke:
