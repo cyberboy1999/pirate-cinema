@@ -129,7 +129,10 @@ def normalize_release(repo, release):
             if safe_url(url, repo, True):
                 checksums = url
             continue
-        info = classify(str(asset.get("name", "")), edition)
+        name = str(asset.get("name", ""))
+        if edition == "desktop" and name.lower().endswith(".flatpak"):
+            continue
+        info = classify(name, edition)
         if not info or asset.get("state", "uploaded") != "uploaded":
             continue
         if not safe_url(asset.get("browser_download_url"), repo, True):
@@ -148,7 +151,7 @@ def escaped(value):
 
 def clipped(value, limit):
     value = str(value)
-    return value if len(value) <= limit else value[:limit - 1] + "…"
+    return value if len(value) <= limit else value[:limit - 1] + "вЂ¦"
 
 
 def text(x, y, value, size=20, fill="text", weight=400):
@@ -186,7 +189,7 @@ def card(asset, release):
     body = icon(asset['platform'], 24, 27, .56)
     body += text(77, 43, asset['platform'], 28, weight=650) + text(77, 69, asset['type'], 18, 'muted')
     body += text(24, 109, clipped(asset['architecture'], 27), 22, weight=600)
-    body += text(24, 138, f"{asset['format']}  ·  {size_label(asset['size'])}", 18, 'muted')
+    body += text(24, 138, f"{asset['format']}  В·  {size_label(asset['size'])}", 18, 'muted')
     body += text(24, 182, clipped(release['tag'], 18), 18, 'muted')
     body += f'<rect x="217" y="155" width="159" height="39" rx="12" fill="{THEME["accent"]}"/>'
     body += '<g stroke="#08090c" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M238 165v13m-5-5 5 5 5-5m-13 9v4h16v-4"/></g>'
@@ -202,13 +205,13 @@ def banner(data, mobile=False):
     body += text(40, 85, 'Pirate Cinema', 43 if mobile else 64, weight=650)
     body += text(40, 133, 'Your library. Your screen.', 23 if mobile else 30)
     body += text(40, 171, 'Local-first streaming. Built with Rust.', 18 if mobile else 22, 'muted')
-    body += text(40, 224 if mobile else 216, 'Windows  ·  Linux  ·  Android', 17, 'muted')
+    body += text(40, 224 if mobile else 216, 'Windows  В·  Linux  В·  Android', 17, 'muted')
     for i, edition in enumerate(REPOS):
         release = data.get(edition, {}).get('release')
         label = f"{edition.title()} {release['tag'] if release else 'Releases'}"
         x = (24 if mobile else 40) if i == 0 else (244 if mobile else 480)
         body += text(x, 275, clipped(label, 20), 21 if mobile else 24, 'accent', 600)
-    return svg(width, height, 'Pirate Cinema — Desktop and Android', body)
+    return svg(width, height, 'Pirate Cinema вЂ” Desktop and Android', body)
 
 
 def banner_slice(image, offset, width, total):
@@ -229,7 +232,7 @@ def make_files(data):
             suffix = '-mobile' if mobile else ''
             files[f'banner-{name}{suffix}.svg'] = banner_slice(files[f'banner{suffix}.svg'], total*offset//100, total*percent//100, total)
         release = data.get(name, {}).get('release')
-        alt = f"Pirate Cinema — {name.title()} {release['tag'] if release else 'Releases'}" if name in REPOS else 'Pirate Cinema ship mark'
+        alt = f"Pirate Cinema вЂ” {name.title()} {release['tag'] if release else 'Releases'}" if name in REPOS else 'Pirate Cinema ship mark'
         piece = f'<picture><source media="(max-width: 600px)" srcset="assets/readme/banner-{name}-mobile.svg"><img src="assets/readme/banner-{name}.svg" alt="{escaped(alt)}" width="{percent}%"></picture>'
         if name in REPOS:
             target = release['url'] if release else f'https://github.com/{REPOS[name]}/releases'
@@ -246,18 +249,18 @@ def make_files(data):
                 key = hashlib.sha256(asset['url'].encode()).hexdigest()[:16]
                 path = f'download/{edition}/generated-{key}.svg'
                 files[path] = card(asset, release)
-                alt = f"Download {asset['platform']} · {asset['architecture']} · {asset['type']} · {asset['format']} · {size_label(asset['size'])} · {release['tag']}"
+                alt = f"Download {asset['platform']} В· {asset['architecture']} В· {asset['type']} В· {asset['format']} В· {size_label(asset['size'])} В· {release['tag']}"
                 target = urllib.parse.quote(asset['url'], safe=':/%')
                 links += [f'[<img src="assets/readme/{path}" alt="{escaped(alt)}" width="260">]({target})']
             if not release['assets']:
-                details += [f'{edition.title()}: no installable files / Установочные файлы пока не опубликованы.']
+                details += [f'{edition.title()}: no installable files / РЈСЃС‚Р°РЅРѕРІРѕС‡РЅС‹Рµ С„Р°Р№Р»С‹ РїРѕРєР° РЅРµ РѕРїСѓР±Р»РёРєРѕРІР°РЅС‹.']
         else:
-            details += [f'{edition.title()}: ' + ('No stable release yet / Стабильного релиза пока нет.' if edition in data else 'Release data temporarily unavailable / Данные релиза временно недоступны.')]
-        details += [f'{edition.title()}: [Releases]({url}/releases) · [Source]({url}) · [Changelog]({change})' + (f' · {md_text(release["date"])}' if release else '')]
+            details += [f'{edition.title()}: ' + ('No stable release yet / РЎС‚Р°Р±РёР»СЊРЅРѕРіРѕ СЂРµР»РёР·Р° РїРѕРєР° РЅРµС‚.' if edition in data else 'Release data temporarily unavailable / Р”Р°РЅРЅС‹Рµ СЂРµР»РёР·Р° РІСЂРµРјРµРЅРЅРѕ РЅРµРґРѕСЃС‚СѓРїРЅС‹.')]
+        details += [f'{edition.title()}: [Releases]({url}/releases) В· [Source]({url}) В· [Changelog]({change})' + (f' В· {md_text(release["date"])}' if release else '')]
         if release and release.get('checksums'):
             checksum_url = urllib.parse.quote(release['checksums'], safe=':/%')
-            details[-1] += f' · [SHA-256]({checksum_url})'
-    block += ['## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '', ' '.join(links), '', '<br>\n'.join(details), '', '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
+            details[-1] += f' В· [SHA-256]({checksum_url})'
+    block += ['## Download / РЎРєР°С‡Р°С‚СЊ', '', 'Stable builds only В· РўРѕР»СЊРєРѕ СЃС‚Р°Р±РёР»СЊРЅС‹Рµ СЃР±РѕСЂРєРё.', '', ' '.join(links), '', '<br>\n'.join(details), '', '[Report a bug / РЎРѕРѕР±С‰РёС‚СЊ РѕР± РѕС€РёР±РєРµ](https://github.com/cyberboy1999/pirate-cinema/issues) В· [Documentation / Р”РѕРєСѓРјРµРЅС‚Р°С†РёСЏ](COMPONENTS.md)', END]
     return files, '\n'.join(block)
 
 

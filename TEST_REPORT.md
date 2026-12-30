@@ -660,3 +660,5 @@ Owner decision at 18:16 EKT: native Wayland frame-order work is deferred from 1.
 - The owner reported that Windows Sandbox would not allow changing display settings in the connected QA guest. Alternate DPI was not tested. No host display settings were changed.
 
 - With owner authorization, confirmed that the installed Windows copy is 1.0.1 and closed, with host AppliedDPI 120 (125% configured). A private NTFS backup on Z: verified 247 file checksums and four SQLite databases; rollback instructions accompany it. The checksum-verified QA installer was opened for visual inspection only. Installation is pending separate owner confirmation.
+
+- Stable allowlist tests passed for Windows/AppImage and rejected both Flatpak QA and release groups. The optional Flatpak verification path still denies missing or mismatched runtime approval. Download Center tests passed with Flatpak filtered even if present on the stable GitHub release. Hosted CI and publication were not run.

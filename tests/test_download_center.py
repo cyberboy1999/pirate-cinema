@@ -59,7 +59,8 @@ class DownloadCenterTests(unittest.TestCase):
                                    'Pirate-Cinema-1.0.2-x86_64.flatpak', 'SHA256SUMS'])
         desktop = dc.normalize_release(repo, published)
         files, block = dc.make_files({'desktop': desktop})
-        self.assertEqual(len([path for path in files if path.startswith('download/')]), 3)
+        self.assertEqual(len([path for path in files if path.startswith('download/')]), 2)
+        self.assertNotIn('.flatpak', block.lower())
         self.assertIn(f"[SHA-256]({published['assets'][-1]['browser_download_url']})", block)
         published['assets'][-1]['state'] = 'new'
         _, block = dc.make_files({'desktop': dc.normalize_release(repo, published)})

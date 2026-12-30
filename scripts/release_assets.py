@@ -34,25 +34,29 @@ def candidate_tree(source, approval_path):
     )).hexdigest()
 
 
-def verify(incoming, output, version, source, approval, tree, notices):
+def verify(incoming, output, version, source, approval, tree, notices, *, include_flatpak=False):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[a-f0-9]{40}", source):
         raise ValueError("Invalid release version or source commit")
-    runtime = approval.get("commit")
-    evidence = approval.get("evidence")
-    if not re.fullmatch(r"[a-f0-9]{64}", runtime or "") or not isinstance(evidence, str) or not evidence.strip():
-        raise ValueError("Flatpak runtime approval is missing")
+    names = {group: template for group, template in NAMES.items()
+             if include_flatpak or group != "flatpak-release"}
+    runtime = None
+    if include_flatpak:
+        runtime = approval.get("commit")
+        evidence = approval.get("evidence")
+        if not re.fullmatch(r"[a-f0-9]{64}", runtime or "") or not isinstance(evidence, str) or not evidence.strip():
+            raise ValueError("Flatpak runtime approval is missing")
     for gate in ("windows_evidence", "appimage_evidence"):
         evidence = approval.get(gate)
         if not isinstance(evidence, str) or not evidence.strip():
             raise ValueError(f"Release acceptance is missing: {gate}")
     if approval.get("candidate_tree_sha256") != tree:
         raise ValueError("Acceptance belongs to a different candidate tree")
-    if {entry.name for entry in incoming.iterdir()} != set(NAMES):
+    if {entry.name for entry in incoming.iterdir()} != set(names):
         raise ValueError("Unexpected release artifact groups")
 
     records = []
     files = []
-    for group, template in NAMES.items():
+    for group, template in names.items():
         folder = incoming / group
         path = folder / template.format(version)
         metadata = folder / "provenance.json"

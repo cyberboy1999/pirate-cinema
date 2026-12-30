@@ -43,3 +43,7 @@ packaging/flatpak/build.sh /path/on/linux/flatpak-output
 The build script archives the selected Git commit, stages lockfile-verified Cargo sources and uses the committed FX-Torrent patch. Cargo compiles with `--locked --offline` inside the GNOME SDK. Source staging and runtime installation require network access. The output includes a local OSTree repo, bundle and checksums. The app repo contains the application; GNOME Platform and needed extensions are separate installation dependencies. Record the SDK, platform and Rust extension OSTree commits for release provenance.
 
 The networking permission is used by the local HTTP player, BitTorrent and optional indexers. File access is authorized through the desktop portal. FFmpeg and ffprobe come from the runtime.
+
+## QA scope
+
+The stable release ships Windows NSIS and AppImage after their acceptance gates pass. Flatpak is available only as a separate, manually built QA artifact. It is excluded from the stable Download Center. The QA package uses GNOME Platform 50 with unverified fixes for CVE-2026-125674 and CVE-2026-145196. Both are fixed upstream in GStreamer 1.28.10. Use the QA artifact only with owned test media in an isolated profile. On KDE Wayland, XWayland is the tested compatibility path. Native Wayland remains deferred. [MPEG-TS advisory](https://gstreamer.freedesktop.org/security/sa-2026-0102.html) · [H.264 advisory](https://gstreamer.freedesktop.org/security/sa-2026-0110.html).

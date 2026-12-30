@@ -170,6 +170,7 @@ jobs:
           if-no-files-found: error
 
   flatpak:
+    if: github.event_name == 'workflow_dispatch'
     needs: quality
     runs-on: ubuntu-24.04
     permissions:
@@ -190,13 +191,16 @@ jobs:
           packaging/flatpak/build.sh "$RUNNER_TEMP/flatpak"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop-rust/Cargo.toml | head -1)
           runtime=$(flatpak --user info --show-commit runtime/org.gnome.Platform/x86_64/50)
-          python3 scripts/release_assets.py stamp "$RUNNER_TEMP/flatpak/Pirate-Cinema-$version-x86_64.flatpak" "$runtime"
+          mv "$RUNNER_TEMP/flatpak/Pirate-Cinema-$version-x86_64.flatpak" "$RUNNER_TEMP/flatpak/Pirate-Cinema-QA-$version-x86_64.flatpak"
+          python3 scripts/release_assets.py stamp "$RUNNER_TEMP/flatpak/Pirate-Cinema-QA-$version-x86_64.flatpak" "$runtime"
+          cp packaging/flatpak/README.md "$RUNNER_TEMP/flatpak/QA-README.md"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: flatpak-release
+          name: flatpak-qa
           path: |
             ${{ runner.temp }}/flatpak/*.flatpak
             ${{ runner.temp }}/flatpak/provenance.json
+            ${{ runner.temp }}/flatpak/QA-README.md
           if-no-files-found: error
 
   arch-smoke:
@@ -234,14 +238,19 @@ jobs:
     permissions:
       contents: write
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [windows, linux, flatpak, arch-smoke]
+    needs: [windows, linux, arch-smoke]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          path: incoming
-      - name: Verify release allowlist, provenance, SHA-256 and runtime approval
+          name: windows-release
+          path: incoming/windows-release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-release
+          path: incoming/linux-release
+      - name: Verify stable allowlist, provenance, SHA-256 and acceptance
         run: python3 scripts/release_assets.py verify incoming publish packaging/flatpak/release-runtime.json
       - name: Publish release
         env:
@@ -250,7 +259,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           title="Pirate Cinema $version"
           notes="docs/RELEASE_$version.md"
-          assets=("publish/Pirate-Cinema-Setup-$version-win-x64.exe" "publish/Pirate-Cinema-$version-x86_64.AppImage" "publish/Pirate-Cinema-$version-x86_64.flatpak" publish/SHA256SUMS publish/BUILD_INFO.json publish/THIRD_PARTY_NOTICES.md)
+          assets=("publish/Pirate-Cinema-Setup-$version-win-x64.exe" "publish/Pirate-Cinema-$version-x86_64.AppImage" publish/SHA256SUMS publish/THIRD_PARTY_NOTICES.md)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo 'Release already exists; refusing to publish into an unverified asset set.' >&2
             exit 1

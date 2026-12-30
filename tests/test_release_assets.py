@@ -20,7 +20,7 @@ class ReleaseAssetsTest(unittest.TestCase):
             notices = root / "THIRD_PARTY_NOTICES.md"
             notices.write_text("Test notices", encoding="utf-8")
             def validate(gate=approval, sha=source, tree="e" * 64):
-                verify(incoming, output, "1.0.2", sha, gate, tree, notices)
+                verify(incoming, output, "1.0.2", sha, gate, tree, notices, include_flatpak=True)
             for group, template in NAMES.items():
                 folder = incoming / group
                 folder.mkdir(parents=True)
@@ -52,3 +52,31 @@ class ReleaseAssetsTest(unittest.TestCase):
                              {name.format("1.0.2") for name in NAMES.values()}
                              | {"SHA256SUMS", "BUILD_INFO.json", notices.name})
             self.assertIn(notices.name, (output / "SHA256SUMS").read_text())
+
+
+    def test_stable_rejects_flatpak_and_needs_no_runtime_approval(self):
+        source, tree = "a" * 40, "e" * 64
+        approval = dict(windows_evidence="Accepted", appimage_evidence="Accepted",
+                        candidate_tree_sha256=tree)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            incoming, output = root / "incoming", root / "publish"
+            notices = root / "THIRD_PARTY_NOTICES.md"
+            notices.write_text("Test notices", encoding="utf-8")
+            for group in ("windows-release", "linux-release"):
+                folder = incoming / group
+                folder.mkdir(parents=True)
+                payload = folder / NAMES[group].format("1.0.2")
+                payload.write_bytes(group.encode())
+                (folder / "provenance.json").write_text(json.dumps(receipt(payload, source)), encoding="utf-8")
+            def validate():
+                verify(incoming, output, "1.0.2", source, approval, tree, notices)
+            for name in ("flatpak-release", "flatpak-qa"):
+                extra = incoming / name
+                extra.mkdir()
+                with self.assertRaisesRegex(ValueError, "Unexpected release artifact groups"):
+                    validate()
+                self.assertFalse(output.exists())
+                extra.rmdir()
+            validate()
+            self.assertFalse(list(output.glob("*.flatpak")))
