@@ -80,3 +80,26 @@ class ReleaseAssetsTest(unittest.TestCase):
                 extra.rmdir()
             validate()
             self.assertFalse(list(output.glob("*.flatpak")))
+
+    def test_explicit_approved_sources_require_matching_provenance(self):
+        windows, linux, tree = "a" * 40, "b" * 40, "e" * 64
+        sources = {"windows-release": windows, "linux-release": linux}
+        approval = dict(windows_evidence="Accepted", appimage_evidence="Accepted", candidate_tree_sha256=tree)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            incoming, output = root / "incoming", root / "publish"
+            notices = root / "THIRD_PARTY_NOTICES.md"
+            notices.write_text("Notices")
+            for group, source in sources.items():
+                folder = incoming / group
+                folder.mkdir(parents=True)
+                payload = folder / NAMES[group].format("1.0.2")
+                payload.write_bytes(group.encode())
+                (folder / "provenance.json").write_text(json.dumps(receipt(payload, source)))
+            with self.assertRaisesRegex(ValueError, "provenance mismatch"):
+                verify(incoming, output, "1.0.2", windows, approval, tree, notices)
+            with self.assertRaisesRegex(ValueError, "Invalid approved artifact sources"):
+                verify(incoming, output, "1.0.2", windows, approval, tree, notices, sources={"windows-release": windows})
+            verify(incoming, output, "1.0.2", windows, approval, tree, notices, sources=sources)
+            actual = json.loads((output / "BUILD_INFO.json").read_text())["assets"]
+            self.assertEqual([r["source"] for r in actual[:2]], [windows, linux])

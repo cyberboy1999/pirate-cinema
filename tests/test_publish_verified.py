@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from publish_verified import QA_JOBS, REPO, STABLE_JOBS, check_qa, check_run
+from publish_verified import APPIMAGE_JOBS, WINDOWS_JOBS, QA_JOBS, REPO, STABLE_JOBS, check_qa, check_run
 from release_assets import receipt
 
 
@@ -18,6 +18,11 @@ class AcceptedPublishTests(unittest.TestCase):
         jobs = [{"name": name, "conclusion": "success"} for name in STABLE_JOBS]
         jobs.append({"name": "flatpak", "conclusion": "failure"})
         check_run(run, jobs, "123", source, STABLE_JOBS)
+        linux_jobs = [{"name": name, "conclusion": "success"} for name in APPIMAGE_JOBS]
+        linux_jobs += [{"name": "windows", "conclusion": "failure"}, {"name": "flatpak", "conclusion": "failure"}]
+        check_run(run, linux_jobs, "123", source, APPIMAGE_JOBS)
+        with self.assertRaises(ValueError):
+            check_run(run, linux_jobs, "123", source, WINDOWS_JOBS)
         with self.assertRaises(ValueError):
             check_run(run, jobs, "123", "b" * 40, STABLE_JOBS)
         with self.assertRaises(ValueError):

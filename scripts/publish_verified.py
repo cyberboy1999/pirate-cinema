@@ -11,7 +11,9 @@ from release_assets import candidate_tree, receipt, verify
 ROOT = Path(__file__).resolve().parents[1]
 APPROVAL = ROOT / "packaging/flatpak/release-runtime.json"
 REPO = "cyberboy1999/pirate-cinema"
-STABLE_JOBS = {"quality", "windows-ffmpeg", "windows", "linux", "arch-smoke"}
+WINDOWS_JOBS = {"quality", "windows-ffmpeg", "windows"}
+APPIMAGE_JOBS = {"quality", "linux", "arch-smoke"}
+STABLE_JOBS = WINDOWS_JOBS | APPIMAGE_JOBS
 QA_JOBS = {"quality", "flatpak"}
 
 
@@ -35,7 +37,8 @@ def check_run(data, jobs, run_id, source, required):
     actual = {j["name"]: j["conclusion"] for j in jobs}
     require(all(actual.get(name) == "success" for name in required),
             "Required build or quality job did not pass")
-    allowed_failures = {"flatpak"} if required == STABLE_JOBS else set()
+    allowed_failures = ({"flatpak", "windows"} if required == APPIMAGE_JOBS else
+                        {"flatpak"} if required == STABLE_JOBS else set())
     require(all(outcome in ("success", "skipped") or name in allowed_failures
                 for name, outcome in actual.items()), "Unexpected failed job")
 
@@ -92,18 +95,28 @@ def main():
     parser.add_argument("--publish", action="store_true", help="Create the validated releases")
     args = parser.parse_args()
     approval = json.loads(APPROVAL.read_text())
-    stable, qa = approval["stable_source"], approval["qa_source"]
-    stable_run, qa_run = str(approval["stable_run_id"]), str(approval["qa_run_id"])
-    for value in (stable, qa):
+    stable, appimage, qa = approval["windows_source"], approval["appimage_source"], approval["qa_source"]
+    windows_run, appimage_run, qa_run = (str(approval[k]) for k in ("windows_run_id", "appimage_run_id", "qa_run_id"))
+    for value in (stable, appimage, qa):
         require(bool(re.fullmatch(r"[a-f0-9]{40}", value)), "Invalid source commit")
         subprocess.run(["git", "merge-base", "--is-ancestor", value, "HEAD"], cwd=ROOT, check=True)
-    for value in (stable_run, qa_run):
+    for value in (windows_run, appimage_run, qa_run):
         require(bool(re.fullmatch(r"[0-9]+", value)), "Invalid run ID")
     for value in (approval["windows_sha256"], approval["appimage_sha256"],
                   approval["qa_sha256"], approval["qa_runtime"]):
         require(bool(re.fullmatch(r"[a-f0-9]{64}", value)), "Invalid acceptance checksum")
     version = "1.0.2"
-    for run_id, source, required in ((stable_run, stable, STABLE_JOBS), (qa_run, qa, QA_JOBS)):
+    # Separate retries are allowed only when the production application and
+    # AppImage packaging inputs are unchanged between the accepted source trees.
+    allowed = {".github/workflows/release.yml", "packaging/flatpak/build.sh",
+               "scripts/publish_verified.py", "tests/installer-config.test.mjs",
+               "tests/test_publish_verified.py", "scripts/release_assets.py",
+               "tests/test_release_assets.py"}
+    for older in (appimage, qa):
+        changed = subprocess.check_output(["git", "diff", "--name-only", older, stable], cwd=ROOT, text=True).splitlines()
+        require(set(changed) <= allowed, "Different application or stable packaging sources")
+    for run_id, source, required in ((windows_run, stable, WINDOWS_JOBS),
+                                     (appimage_run, appimage, APPIMAGE_JOBS), (qa_run, qa, QA_JOBS)):
         data = gh("api", f"repos/{REPO}/actions/runs/{run_id}", json_result=True)
         jobs = gh("api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100", json_result=True)["jobs"]
         check_run(data, jobs, run_id, source, required)
@@ -116,14 +129,15 @@ def main():
         p = Path(temp)
         incoming = p / "incoming"
         incoming.mkdir()
-        for group in ("windows-release", "linux-release"):
-            gh("run", "download", stable_run, "--repo", REPO, "--name", group, "--dir", str(incoming / group))
+        for group, run_id in (("windows-release", windows_run), ("linux-release", appimage_run)):
+            gh("run", "download", run_id, "--repo", REPO, "--name", group, "--dir", str(incoming / group))
         for group, name, key in (("windows-release", f"Pirate-Cinema-Setup-{version}-win-x64.exe", "windows_sha256"),
                                   ("linux-release", f"Pirate-Cinema-{version}-x86_64.AppImage", "appimage_sha256")):
             require(receipt(incoming / group / name, stable)["sha256"] == approval[key],
                     "Stable asset differs from the accepted checksum")
         output = p / "publish"
-        verify(incoming, output, version, stable, approval, candidate_tree(stable, APPROVAL), notices)
+        verify(incoming, output, version, stable, approval, candidate_tree(stable, APPROVAL), notices,
+               sources={"windows-release": stable, "linux-release": appimage})
         qa_dir = p / "qa"
         gh("run", "download", qa_run, "--repo", REPO, "--name", "flatpak-qa", "--dir", str(qa_dir))
         qa_files = check_qa(qa_dir, version, approval)

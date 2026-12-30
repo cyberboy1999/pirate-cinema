@@ -34,11 +34,14 @@ def candidate_tree(source, approval_path):
     )).hexdigest()
 
 
-def verify(incoming, output, version, source, approval, tree, notices, *, include_flatpak=False):
+def verify(incoming, output, version, source, approval, tree, notices, *, include_flatpak=False, sources=None):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[a-f0-9]{40}", source):
         raise ValueError("Invalid release version or source commit")
     names = {group: template for group, template in NAMES.items()
              if include_flatpak or group != "flatpak-release"}
+    sources = {group: source for group in names} if sources is None else sources
+    if set(sources) != set(names) or any(not re.fullmatch(r"[a-f0-9]{40}", value) for value in sources.values()):
+        raise ValueError("Invalid approved artifact sources")
     runtime = None
     if include_flatpak:
         runtime = approval.get("commit")
@@ -64,7 +67,7 @@ def verify(incoming, output, version, source, approval, tree, notices, *, includ
             raise ValueError(f"Unexpected files in {group}")
         if any(f.is_symlink() or not f.is_file() or not f.stat().st_size for f in (path, metadata)):
             raise ValueError(f"Missing, empty or linked file in {group}")
-        record = receipt(path, source, runtime if group == "flatpak-release" else None)
+        record = receipt(path, sources[group], runtime if group == "flatpak-release" else None)
         if json.loads(metadata.read_text(encoding="utf-8")) != record:
             raise ValueError(f"Checksum or provenance mismatch in {group}")
         records.append(record)
