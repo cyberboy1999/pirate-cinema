@@ -210,3 +210,5 @@ Current AppImage 600-card private Xvfb scroll passed with frame p95 22 ms and ma
 Confirmed the terminal result of the existing large owned-fixture FX-Torrent run; no duplicate test was started. Follow-up FFmpeg extraction did not reproduce the original scanner's marker ordinals, so the redacted match remains unresolved. GNOME 50 is unchanged. The physical KDE XWayland acceptance still requires the owner.
 
 Visible KDE XWayland playback and normal close passed through extracted AppRun. Physical observations and player control acceptance remain open.
+
+Owner reported no visible frame jumps in the physical KDE XWayland AppRun session. Scoped shutdown succeeded. Remaining player controls and sound were not confirmed in KDE; Flatpak GStreamer fixes remain unverified.
