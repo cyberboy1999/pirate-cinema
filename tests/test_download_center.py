@@ -33,6 +33,22 @@ class DownloadCenterTests(unittest.TestCase):
         dc.ROOT = ROOT
         dc.THEME = json.loads((ROOT / 'assets/readme/theme.json').read_text())
 
+    def test_generated_readme_and_svg_preserve_unicode(self):
+        files, block = dc.make_files(data())
+        for expected in ('## Download / Скачать', 'Stable builds only · Только стабильные сборки.',
+                         'Report a bug / Сообщить об ошибке', 'Documentation / Документация',
+                         ' · [Source]', 'Pirate Cinema — Desktop'):
+            self.assertIn(expected, block)
+        card = next(value for path, value in files.items() if path.startswith('download/'))
+        self.assertIn(' · ', card)
+        self.assertIn('Windows  ·  Linux  ·  Android', files['banner.svg'])
+        _, empty = dc.make_files({'desktop': {'release': None}})
+        self.assertIn('Стабильного релиза пока нет.', empty)
+        self.assertIn('Данные релиза временно недоступны.', empty)
+        for value in (block, empty, *files.values()):
+            for broken in ('В·', 'вЂ', 'РЎР', 'Р”Р'):
+                self.assertNotIn(broken, value)
+
     def test_platform_formats_and_architectures(self):
         cases = [('Cinema-win-x64.exe', 'desktop', 'Windows', 'x64'), ('Cinema-linux-aarch64.deb', 'desktop', 'Linux', 'ARM64'), ('Cinema-arm32-arm64.apk', 'android', 'Android', 'ARM64 + ARMv7'), ('Cinema-universal.apk', 'android', 'Android', 'Universal'), ('Cinema-i686.rpm', 'desktop', 'Linux', 'x86'), ('Cinema.apk', 'android', 'Android', 'Not specified')]
         for name, edition, platform, architecture in cases:
