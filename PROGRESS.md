@@ -194,3 +194,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Classified WebKit handshake metadata and two FFmpeg PEM markers. The third FFmpeg string remains unresolved. Added a checksum-pinned redacted Git history gate to release CI.
 
 - Revalidated the Windows-to-Linux QA handoff at `04f3191`: all 11 listed SHA-256 entries passed and Git verified the bundled branch and full history. The owner reported 432 seconds without frame spikes on physical KDE XWayland at Linux `ec6bb77`. Native Wayland remains deferred. Linux `8d42523` (audio follow-up) was not imported; neither Linux commit resolves in this Windows repository.
+
+- Evaluated Gyan FFmpeg 9.1 as a Windows replacement and built a separate NSIS QA candidate in `../ffmpeg-91-qa`. The current release pin remains under review while corresponding-source coverage and end-to-end app acceptance are pending. The previous packages and release approvals were preserved.

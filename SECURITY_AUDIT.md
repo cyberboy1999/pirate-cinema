@@ -130,3 +130,11 @@ Gitleaks flagged `profile/rc-102-inspector-forwarded.log:50` in the local synthe
 - `ffmpeg/ffmpeg.exe:132725` triggered `generic-api-key` on a 25-byte extracted line. FFmpeg identifies itself as Gyan 6.0 essentials and its SHA-256 matches the workflow pin. The third match has no independently verified upstream source mapping and remains unresolved. No replacement was installed.
 - `profile/rc-102-inspector-forwarded.log:50` triggered `generic-api-key` on a `Sec-WebSocket-Key` handshake header from the isolated WebKit QA session. This is a connection nonce. The redacted match had no authorization or cookie header. The previous scrub and clean re-scan stand. No credential rotation is indicated by this finding.
 - The release quality job now verifies the official SHA-256 of Gitleaks 8.30.1 before scanning Git history with full redaction and no uploaded report. The scan command passed locally. The hosted workflow was not executed.
+
+### Windows FFmpeg replacement candidate
+
+The Gyan 9.1 essentials archive matched the publisher's SHA-256 `835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c`. Its FFmpeg executable SHA-256 is `ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07`. The publisher identifies FFmpeg source revision `74e4393595`. The archive contains GPLv3 license text, included in the QA notices. [Publisher and checksums](https://www.gyan.dev/ffmpeg/builds/) · [Upstream security tracker](https://ffmpeg.org/security.html).
+
+The redacted ASCII and UTF-16LE string scan returned a single private-key rule hit at extracted line 1253792. An exact whole-line delimiter check classified it as a bare PEM header with no key payload on that line. No generic API-key signature was reported in this candidate. This does not resolve the older binary's isolated finding. No values were printed or validated remotely.
+
+The identified FFmpeg revision and license text were verified. Complete corresponding source coverage for the statically linked dependencies and build scripts remains unverified. Keep the candidate QA only until redistribution provenance and actual app acceptance are established. AppImage continues to use host FFmpeg and the installed host GStreamer stack documented in the CachyOS acceptance guide. No Flatpak runtime approval was changed.
