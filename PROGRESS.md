@@ -198,3 +198,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Evaluated Gyan FFmpeg 9.1 as a Windows replacement and built a separate NSIS QA candidate in `../ffmpeg-91-qa`. The current release pin remains under review while corresponding-source coverage and end-to-end app acceptance are pending. The previous packages and release approvals were preserved.
 
 - Ran the application extracted from the FFmpeg 9.1 QA NSIS in a fresh synthetic profile with onboarding preset and a migration marker. ArtPlayer seek, second audio, normal exit and restart/resume passed. Both runs observed the process image at the checksum-verified packaged FFmpeg path. The current release pin remains pending corresponding-source coverage.
+
+- Passed the FFmpeg 9.1 QA NSIS silent upgrade in disposable Windows Sandbox. Verified both installers inside the guest, installed 1.0.1, upgraded to 1.0.2, verified the installed app and FFmpeg hashes, uninstalled, and confirmed the preserved synthetic SQLite and settings are byte-identical.
