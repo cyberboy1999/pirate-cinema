@@ -2,6 +2,11 @@ name: Build Pirate Cinema release
 
 on:
   workflow_dispatch:
+    inputs:
+      flatpak_only:
+        description: Build only the experimental Flatpak after quality checks
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -38,6 +43,7 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
 
   windows-ffmpeg:
+    if: github.event_name != 'workflow_dispatch' || !inputs.flatpak_only
     needs: quality
     runs-on: ubuntu-latest
     steps:
@@ -121,6 +127,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    if: github.event_name != 'workflow_dispatch' || !inputs.flatpak_only
     needs: quality
     runs-on: ubuntu-24.04
     steps:

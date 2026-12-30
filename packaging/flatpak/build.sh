@@ -35,6 +35,12 @@ for item in [recipe, *recipe["modules"]]:
     if not isinstance(item, dict):
         continue
     name = item["name"]
+    # GNUInstallDirs can default to lib64 in CI; Flatpak's pkg-config
+    # search paths expect packaged modules under /app/lib.
+    if item.get("buildsystem") in ("cmake", "cmake-ninja"):
+        opts = item.setdefault("config-opts", [])
+        opts[:] = [opt for opt in opts if not opt.startswith("-DCMAKE_INSTALL_LIBDIR")]
+        opts.append("-DCMAKE_INSTALL_LIBDIR=lib")
     cleanup = item.get("cleanup", [])
     if "/share" in cleanup:
         cleanup[cleanup.index("/share")] = "/share/libayatana-indicator"
