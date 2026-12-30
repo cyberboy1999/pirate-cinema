@@ -7,6 +7,10 @@ on:
         description: Build only the experimental Flatpak after quality checks
         type: boolean
         default: false
+      publish_verified:
+        description: Publish the exact accepted artifacts using recorded run receipts
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -40,10 +44,11 @@ jobs:
       - run: pnpm test
       - run: pnpm run lint
       - run: python3 -m unittest discover -s tests -p test_release_assets.py
+      - run: python3 -m unittest discover -s tests -p test_publish_verified.py
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
 
   windows-ffmpeg:
-    if: github.event_name != 'workflow_dispatch' || !inputs.flatpak_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.flatpak_only && !inputs.publish_verified)
     needs: quality
     runs-on: ubuntu-latest
     steps:
@@ -127,7 +132,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: github.event_name != 'workflow_dispatch' || !inputs.flatpak_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.flatpak_only && !inputs.publish_verified)
     needs: quality
     runs-on: ubuntu-24.04
     steps:
@@ -177,7 +182,7 @@ jobs:
           if-no-files-found: error
 
   flatpak:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.publish_verified
     needs: quality
     runs-on: ubuntu-24.04
     permissions:
@@ -277,3 +282,20 @@ jobs:
               --title "$title" \
               --notes-file "$notes"
           fi
+
+  publish-accepted:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_verified
+    needs: quality
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify and publish the exact accepted build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish_verified.py --publish
