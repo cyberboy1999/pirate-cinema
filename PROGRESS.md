@@ -208,3 +208,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Verified the final NVENC QA NSIS in Sandbox and reran the checked-in FFmpeg recipe locally. The recipe reproduced the tested FFmpeg executable byte for byte. Release approval remains empty; no package was published.
 
 - Rechecked the release inputs at a08c556. The current QA NSIS, AppImage and Flatpak match their recorded digests. The Linux KDE audio commit 8d42523 is absent from this repository and no matching bundle was found in the Windows handoff locations checked. A final AppImage build is deferred until that commit can be verified and integrated.
+
+- Prepared a disposable Windows Sandbox for alternate DPI. Verified the exact NVENC QA NSIS hash on the host and confirmed the candidate is mapped read-only inside the active guest. Guest scale and RU/EN rendering still require observation.
