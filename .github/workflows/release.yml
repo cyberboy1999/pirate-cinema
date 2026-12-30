@@ -7,6 +7,10 @@ on:
         description: Build only the experimental Flatpak after quality checks
         type: boolean
         default: false
+      windows_only:
+        description: Build only Windows after quality checks
+        type: boolean
+        default: false
       publish_verified:
         description: Publish the exact accepted artifacts using recorded run receipts
         type: boolean
@@ -120,7 +124,7 @@ jobs:
           $makensis="$pwd\nsis-3.13\makensis.exe"
           python scripts/check_nsis_locale.py $makensis
           if ($LASTEXITCODE -ne 0) { throw 'NSIS localization check failed' }
-          & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" "/DAPP_FFMPEG_SOURCE=$pwd\stage\ffmpeg\FFmpeg-SOURCE.tar.gz" desktop-rust/installer.nsi
+          & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" "/DAPP_FFMPEG_SOURCE=$pwd\stage\ffmpeg\FFmpeg-SOURCE.tar.gz" "$pwd\desktop-rust\installer.nsi"
           if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
           python scripts/release_assets.py stamp "Pirate-Cinema-Setup-$version-win-x64.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -132,7 +136,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.flatpak_only && !inputs.publish_verified)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.flatpak_only && !inputs.windows_only && !inputs.publish_verified)
     needs: quality
     runs-on: ubuntu-24.04
     steps:
@@ -182,7 +186,7 @@ jobs:
           if-no-files-found: error
 
   flatpak:
-    if: github.event_name == 'workflow_dispatch' && !inputs.publish_verified
+    if: github.event_name == 'workflow_dispatch' && !inputs.windows_only && !inputs.publish_verified
     needs: quality
     runs-on: ubuntu-24.04
     permissions:

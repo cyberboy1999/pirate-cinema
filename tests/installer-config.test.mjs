@@ -22,6 +22,7 @@ test("release workflow verifies runtimes and publishes only the supported artifa
   assert.match(workflow, /Get-FileHash "stage\/ffmpeg\/\$name"\)\.Hash -ne \$record\[0\]\.Substring\(0, 64\)/);
   assert.match(workflow, /FFmpeg artifact checksum mismatch/);
   assert.match(workflow, /DAPP_FFMPEG_SOURCE=.*FFmpeg-SOURCE\.tar\.gz/);
+  assert.match(workflow, /"\$pwd\\desktop-rust\\installer\.nsi"/);
   assert.match(ffmpegBuild, /ffmpeg-9\.1\.tar\.xz.*sha256sum --check/);
   assert.match(ffmpegBuild, /gpgv --keyring .*ffmpeg-9\.1\.tar\.xz\.asc ffmpeg-9\.1\.tar\.xz/);
   assert.match(workflow, /CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/);
