@@ -14,13 +14,13 @@ component remains governed by its own license.
 
 ## FFmpeg
 
-- Version: 6.0 essentials build from gyan.dev, supplied by `ffmpeg-static@5.2.0`
-- License for this build: GNU General Public License v3.0
-- FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/ea3d24bbe3
-- Binary package project: https://github.com/eugeneware/ffmpeg-static/tree/b6.0
-- Build information: https://www.gyan.dev/ffmpeg/builds/
-- Distributed file: `ffmpeg.exe`
-- SHA-256: `e9fd5e711debab9d680955fc1e38a2c1160fd280b144476cc3f62bc43ef49db1`
+- Version: FFmpeg 9.1 for Windows x64, built from the upstream signed release.
+- License: GNU General Public License v3.0.
+- Corresponding source, dependency pins, build configuration, checksums and license notices are installed in `ffmpeg/FFmpeg-SOURCE.tar.gz`.
+- Build recipe: `scripts/build_windows_ffmpeg.sh`.
+- FFmpeg: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+- x264: https://github.com/mirror/x264/commit/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee
+- NVENC headers: https://github.com/FFmpeg/nv-codec-headers/commit/ced4f8eba3ba5dd431932cba17928f0dffdaeb2b
 
 The AppImage uses the distribution-provided FFmpeg. The Flatpak invokes FFmpeg
 and ffprobe from the GNOME 50 runtime. See `/usr/manifest.json` and

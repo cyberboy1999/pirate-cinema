@@ -37,8 +37,21 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_release_assets.py
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
 
-  windows:
+  windows-ffmpeg:
     needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 nasm pkg-config
+      - run: bash scripts/build_windows_ffmpeg.sh "$RUNNER_TEMP/windows-ffmpeg"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-ffmpeg
+          path: ${{ runner.temp }}/windows-ffmpeg/
+          if-no-files-found: error
+
+  windows:
+    needs: [quality, windows-ffmpeg]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -62,13 +75,18 @@ jobs:
         run: |
           $version=(Select-String desktop-rust/Cargo.toml -Pattern '^version = "(.+)"$').Matches.Groups[1].Value
           if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag does not match Cargo version $version" }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-ffmpeg
+          path: stage/ffmpeg
       - name: Restore verified runtime and packaging tools
         shell: pwsh
         run: |
-          npm install --no-save ffmpeg-static@5.2.0
-          New-Item stage/ffmpeg -ItemType Directory -Force | Out-Null
-          Copy-Item node_modules/ffmpeg-static/ffmpeg.exe stage/ffmpeg/ffmpeg.exe
-          if ((Get-FileHash stage/ffmpeg/ffmpeg.exe -Algorithm SHA256).Hash -ne 'E9FD5E711DEBAB9D680955FC1E38A2C1160FD280B144476CC3F62BC43EF49DB1') { throw 'FFmpeg hash mismatch' }
+          $sums = Get-Content stage/ffmpeg/SHA256SUMS
+          foreach ($name in @('ffmpeg.exe', 'FFmpeg-SOURCE.tar.gz')) {
+            $record = @($sums | Where-Object { $_ -match "^[a-f0-9]{64}  $([regex]::Escape($name))$" })
+            if ($record.Count -ne 1 -or (Get-FileHash "stage/ffmpeg/$name").Hash -ne $record[0].Substring(0, 64)) { throw "FFmpeg artifact checksum mismatch: $name" }
+          }
           Invoke-WebRequest 'https://download.visualstudio.microsoft.com/download/pr/990c720a-46ce-4dc7-87b9-c2eb615d34b9/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe' -OutFile vc_redist.x64.exe
           if ((Get-FileHash vc_redist.x64.exe -Algorithm SHA256).Hash -ne 'CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B') { throw 'VC++ Redistributable hash mismatch' }
           curl.exe -fL --retry 3 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip?download=' -o nsis-3.13.zip
@@ -91,7 +109,7 @@ jobs:
           $makensis="$pwd\nsis-3.13\makensis.exe"
           python scripts/check_nsis_locale.py $makensis
           if ($LASTEXITCODE -ne 0) { throw 'NSIS localization check failed' }
-          & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" desktop-rust/installer.nsi
+          & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" "/DAPP_FFMPEG_SOURCE=$pwd\stage\ffmpeg\FFmpeg-SOURCE.tar.gz" desktop-rust/installer.nsi
           if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
           python scripts/release_assets.py stamp "Pirate-Cinema-Setup-$version-win-x64.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

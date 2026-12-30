@@ -46,6 +46,22 @@ const VIDEO_ENCODING_ARGS: &[&str] = &[
     "-force_key_frames",
     "expr:gte(t,n_forced*3)",
 ];
+const NVENC_PROBE_ARGS: &[&str] = &[
+    "-nostdin",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=size=640x360:rate=1",
+    "-frames:v",
+    "1",
+    "-c:v",
+    "h264_nvenc",
+    "-forced-idr",
+    "1",
+    "-f",
+    "null",
+    "-",
+];
 static SERVICE: Mutex<Option<Service>> = Mutex::new(None);
 static EPOCH: AtomicUsize = AtomicUsize::new(0);
 static NVENC: OnceLock<bool> = OnceLock::new();
@@ -53,25 +69,7 @@ static NVENC: OnceLock<bool> = OnceLock::new();
 fn nvenc_available() -> bool {
     *NVENC.get_or_init(|| {
         let Ok(mut cmd) = command() else { return false };
-        let Ok(mut child) = cmd
-            .args([
-                "-nostdin",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=size=128x128:rate=1",
-                "-frames:v",
-                "1",
-                "-c:v",
-                "h264_nvenc",
-                "-forced-idr",
-                "1",
-                "-f",
-                "null",
-                "-",
-            ])
-            .spawn()
-        else {
+        let Ok(mut child) = cmd.args(NVENC_PROBE_ARGS).spawn() else {
             return false;
         };
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -652,6 +650,18 @@ pub fn close() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nvenc_probe_encodes_one_standard_frame() {
+        for pair in [
+            ["-i", "color=size=640x360:rate=1"],
+            ["-frames:v", "1"],
+            ["-c:v", "h264_nvenc"],
+            ["-f", "null"],
+        ] {
+            assert!(NVENC_PROBE_ARGS.windows(2).any(|args| args == pair));
+        }
+    }
+
     #[test]
     fn new_preparation_rejects_the_older_epoch_before_opening_a_source() {
         let older = super::begin_preparation();

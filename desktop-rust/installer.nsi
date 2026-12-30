@@ -108,6 +108,9 @@ Section "$(AppComponent)" SEC_APP
   File "${APP_SOURCE}\vc_redist.x64.exe"
   SetOutPath "$INSTDIR\ffmpeg"
   File "${APP_SOURCE}\ffmpeg\ffmpeg.exe"
+  !ifdef APP_FFMPEG_SOURCE
+    File /oname=FFmpeg-SOURCE.tar.gz "${APP_FFMPEG_SOURCE}"
+  !endif
 
   IfFileExists "$INSTDIR\vc_redist.x64.exe" 0 +2
     ExecWait '"$INSTDIR\vc_redist.x64.exe" /install /quiet /norestart' $0
@@ -149,6 +152,7 @@ Section "Uninstall"
   Delete "$INSTDIR\pirate-cinema.ico"
   Delete "$INSTDIR\vc_redist.x64.exe"
   Delete "$INSTDIR\ffmpeg\ffmpeg.exe"
+  Delete "$INSTDIR\ffmpeg\FFmpeg-SOURCE.tar.gz"
   Delete "$INSTDIR\Uninstall Pirate Cinema.exe"
   RMDir "$INSTDIR\ffmpeg"
   RMDir "$INSTDIR"
