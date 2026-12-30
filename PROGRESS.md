@@ -212,3 +212,5 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Prepared a disposable Windows Sandbox for alternate DPI. Verified the exact NVENC QA NSIS hash on the host and confirmed the candidate is mapped read-only inside the active guest. Guest scale and RU/EN rendering still require observation.
 
 - Stable release scope approved by the owner: Windows NSIS, AppImage, SHA256SUMS and third-party notices. The stable workflow downloads the two exact artifact groups and rejects a Flatpak group even when validly stamped. Separate manual Flatpak QA builds carry a QA filename, provenance and the runtime warning. Approval fields remain unset.
+
+- Owner accepted live Windows 1.0.2 playback. Forward and backward seek worked with noticeable buffering that the owner considered noncritical. No measured seek latency is available. The owner reported smooth playback and synchronized audio. Keep seek latency as a follow-up.
