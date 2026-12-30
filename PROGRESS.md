@@ -202,3 +202,7 @@ Consolidated a282a3f Flatpak includes the latest response bounds. Full offline R
 - Passed the FFmpeg 9.1 QA NSIS silent upgrade in disposable Windows Sandbox. Verified both installers inside the guest, installed 1.0.1, upgraded to 1.0.2, verified the installed app and FFmpeg hashes, uninstalled, and confirmed the preserved synthetic SQLite and settings are byte-identical.
 
 - Cross-built Windows x64 FFmpeg 9.1 in Ubuntu WSL with the upstream signed tarball, pinned x264 and NVENC headers and a user-local, version-pinned MinGW toolchain. Packaged a new QA installer, verified the extracted payload and passed actual ArtPlayer playback/restart. Previous FFmpeg 9.1 QA NSIS clean install and uninstall passed in a separate Sandbox. See TEST_REPORT.md for scope and remaining checks.
+
+- Fixed the NVENC probe minimum frame error with one 640×360 synthetic frame, preserving the existing five-second timeout and UHD encoding settings. The RTX 4060 accepted this probe, encoded 4K HLS, and the same app fell back to libx264 at 4K after an injected hardware-segment failure. Added a Windows CI cross-build of the pinned FFmpeg sources and paired source archive.
+
+- Verified the final NVENC QA NSIS in Sandbox and reran the checked-in FFmpeg recipe locally. The recipe reproduced the tested FFmpeg executable byte for byte. Release approval remains empty; no package was published.
