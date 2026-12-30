@@ -664,3 +664,5 @@ cargo test --locked --offline --manifest-path desktop-rust/Cargo.toml --lib ram_
   - `ram_budget::tests::user_limit_is_clamped_to_agreed_cap`
   - `ram_budget::tests::lowering_limit_stops_new_reservations_until_live_bytes_drain`
 - An earlier attempt against the older sibling `../cargo` registry stopped offline on missing `cookie v0.18.3`; no download was attempted. The existing `../cargo-sec-advisory` registry already contained the dependency, so no new full build or dependency download was needed. This is a unit-ledger result only: it does not establish actual process memory use, RSS, or real 1536 MiB saturation. Manual KDE/Flatpak/runtime/FFmpeg gates remain open.
+
+The existing loopback-only run of large_owned_fixture_streams_and_refetches_evicted_bytes finished successfully in 253.16 seconds, verifying streaming past 1536 MiB, eviction and refetch. Peak charged buffer bytes for one session were 755761152. This is the test ledger's peak, not whole-process RSS. The same run passed four ledger tests and the buffer/headroom test. Log: FX_BUFFER_TESTS.log in the local CachyOS handoff.
