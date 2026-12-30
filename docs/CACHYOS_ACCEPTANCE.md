@@ -46,3 +46,9 @@ printf 'Логи: %s\n' "$work"
 3. Войдите в полноэкранный режим и выйдите из него. Штатно закройте плеер и окно. Запишите позиции после перемотки и любые ошибки. Сохраните `app.log`, `seed.log` и вывод проверки версий.
 
 Этот прогон проверяет AppImage и системные кодеки CachyOS. Гейт отдельного Flatpak остаётся открытым.
+
+### Qualification by host
+
+- CachyOS KDE under XWayland has the owner's physical 432-second playback result at Linux commit `ec6bb77`. For the exact AppImage hash above, record `ffmpeg -version`, `pacman -Q webkit2gtk-4.1 gtk3` and the GStreamer package/plugin checks above. Use signed distribution packages and record the plugin revisions and origins alongside the artifact hash. The existing physical playback result does not contain this complete receipt.
+- Ubuntu WSL with Xvfb confirmed startup for the exact AppImage. The packaging baseline requires glibc 2.39+, GTK3, WebKitGTK 4.1 and host FFmpeg. Successful startup confirms those components loaded in that environment. To qualify any Ubuntu host for playback, confirm both GStreamer fixes from the distro's package security records and then test actual playback. Native Wayland remains deferred.
+- Flatpak resolves GStreamer from GNOME Platform 50. Host qualification for AppImage does not qualify the Flatpak runtime.
