@@ -16,7 +16,14 @@ test("Windows installer is elevated and carries the complete Rust runtime", () =
 
 test("release workflow verifies runtimes and publishes only the supported artifacts", () => {
   const workflow = read(".github/workflows/release.yml");
-  assert.match(workflow, /FFmpeg hash mismatch/);
+  const ffmpegBuild = read("scripts/build_windows_ffmpeg.sh");
+  assert.match(workflow, /bash scripts\/build_windows_ffmpeg\.sh/);
+  assert.match(workflow, /'ffmpeg\.exe', 'FFmpeg-SOURCE\.tar\.gz'/);
+  assert.match(workflow, /Get-FileHash "stage\/ffmpeg\/\$name"\)\.Hash -ne \$record\[0\]\.Substring\(0, 64\)/);
+  assert.match(workflow, /FFmpeg artifact checksum mismatch/);
+  assert.match(workflow, /DAPP_FFMPEG_SOURCE=.*FFmpeg-SOURCE\.tar\.gz/);
+  assert.match(ffmpegBuild, /ffmpeg-9\.1\.tar\.xz.*sha256sum --check/);
+  assert.match(ffmpegBuild, /gpgv --keyring .*ffmpeg-9\.1\.tar\.xz\.asc ffmpeg-9\.1\.tar\.xz/);
   assert.match(workflow, /CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/);
   assert.match(workflow, /VC\+\+ Redistributable hash mismatch/);
   assert.match(workflow, /BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8/);
