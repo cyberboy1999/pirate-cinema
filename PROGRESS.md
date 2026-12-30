@@ -212,3 +212,5 @@ Confirmed the terminal result of the existing large owned-fixture FX-Torrent run
 Visible KDE XWayland playback and normal close passed through extracted AppRun. Physical observations and player control acceptance remain open.
 
 Owner reported no visible frame jumps in the physical KDE XWayland AppRun session. Scoped shutdown succeeded. Remaining player controls and sound were not confirmed in KDE; Flatpak GStreamer fixes remain unverified.
+
+Audio remains unconfirmed at the physical output. QA received a nonzero signal on IEC958 and shut down before the Windows reboot.
