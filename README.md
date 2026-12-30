@@ -27,7 +27,9 @@ Pirate Cinema — локальная медиатека и плеер для Win
 
 Стабильный Desktop доступен на странице [последнего релиза](https://github.com/cyberboy1999/pirate-cinema/releases/latest). Для Windows x64 выберите NSIS-установщик, для Linux x86_64 — AppImage. Сверить файлы можно по опубликованному `SHA256SUMS`.
 
-Для тестовых сборок Flatpak на Linux проверен режим совместимости XWayland. В нативном Wayland на проверенной конфигурации возможен неверный порядок видеокадров. [Запуск XWayland и перенос профиля](packaging/flatpak/README.md).
+На Linux проверен режим совместимости XWayland. В нативном Wayland на проверенной конфигурации возможен неверный порядок видеокадров; исправление отложено. Для AppImage используйте актуальные системные декодеры с исправлениями безопасности.
+
+**Flatpak — экспериментальная QA-сборка**, отдельно от стабильных загрузок. GNOME runtime пока не имеет подтверждённых исправлений CVE-2026-125674 и CVE-2026-145196; до обновления используйте только доверенные собственные тестовые файлы в изолированном профиле. [Экспериментальные релизы](https://github.com/cyberboy1999/pirate-cinema/releases) · [Установка и перенос профиля](packaging/flatpak/README.md).
 
 ## Состав проекта
 
@@ -81,7 +83,7 @@ Pirate Cinema — локальная медиатека и плеер для Win
 
 Скачайте `Pirate-Cinema-Setup-*-win-x64.exe`. Нужен 64-битный Windows 10/11 и Microsoft Edge WebView2 Runtime. FFmpeg и Visual C++ Runtime уже входят в установщик. Он обновляет существующую установку или заменяет прежнюю Electron-версию, сохраняя пользовательские данные.
 
-Для Windows отдельный GStreamer не требуется. На Linux нужны системные декодеры, перечисленные ниже.
+Установщик предлагает русский и английский языки, выбор папки и ярлыков. FFmpeg поддерживает NVIDIA NVENC и программный резерв libx264. Для Windows отдельный GStreamer не требуется. На Linux нужны системные декодеры, перечисленные ниже.
 
 ### Linux AppImage
 
@@ -144,7 +146,9 @@ Get the stable desktop build from the [latest release](https://github.com/cyberb
 
 Pirate Cinema is a local-first media library and player for Windows and Linux, built with Rust and Dioxus. Embedded FX-Torrent reads the selected file within a shared media buffer budget of up to 1536 MiB. FFmpeg prepares HLS for ArtPlayer, while SQLite keeps the library and per-file playback positions on your computer.
 
-Use media you own and streams you may legally access. Search the local RuTor index or a configured Torznab provider. Descriptions and posters come from public metadata sources. XWayland is the tested compatibility mode for Linux Flatpak test builds. Native Wayland can present frames out of order on the tested configuration. [XWayland launch and profile transfer](packaging/flatpak/README.md).
+Use media you own and streams you may legally access. Search the local RuTor index or a configured Torznab provider. Descriptions and posters come from public metadata sources. XWayland is the tested Linux compatibility mode. Native Wayland can present frames out of order on the tested configuration; a fix is deferred. Use up-to-date system codecs with security fixes for AppImage.
+
+**Flatpak is an experimental QA build**, separate from stable downloads. The GNOME runtime has not been verified to contain fixes for CVE-2026-125674 and CVE-2026-145196; until the runtime is updated, use only trusted, owned test media in an isolated profile. [Experimental releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Installation and profile transfer](packaging/flatpak/README.md).
 
 ### Project components
 
@@ -197,7 +201,7 @@ Download packages from the [latest release](https://github.com/cyberboy1999/pira
 
 Run `Pirate-Cinema-Setup-*-win-x64.exe`. It requires 64-bit Windows 10/11 and Microsoft Edge WebView2 Runtime. FFmpeg and Visual C++ Runtime are bundled. The installer updates an existing installation or replaces the former Electron edition while preserving user data.
 
-Windows does not require a separate GStreamer installation. Linux uses the system codecs listed below.
+The installer offers Russian and English, installation location and shortcuts. FFmpeg supports NVIDIA NVENC and libx264 software fallback. Windows does not require a separate GStreamer installation. Linux uses the system codecs listed below.
 
 #### Linux AppImage
 

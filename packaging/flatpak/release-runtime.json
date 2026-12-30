@@ -1,1 +1,17 @@
-{"commit": null, "evidence": null, "windows_evidence": null, "appimage_evidence": null, "candidate_tree_sha256": null}
+{
+  "commit": null,
+  "evidence": null,
+  "windows_evidence": "Owner accepted equivalent-source Windows installer on real Windows: upgrade preserved library/history, playback sync, smooth frames and both seek directions with noncritical buffering. RU welcome/finish at 125% DPI. Final GitHub Actions quality, source-built FFmpeg, Rust checks/tests/clippy/release and NSIS jobs passed. Final installer provenance and package verified, FFmpeg and VC runtime byte-identical to manual candidate; upstream FFmpeg archive/signature and pinned x264/nv-codec source file contents match. Hosted app executable and source bundle bytes differ from local build; final hosted binary not manually run. Full C: trace and higher DPI not verified.",
+  "appimage_evidence": "Owner accepted exact CI AppImage in real CachyOS XWayland: audible audio, smooth picture without frame reversals, Rutube playback, normal exit and isolated SQLite integrity; backward seek completed. Host GStreamer 1.28.10, WebKitGTK 2.54.6, actual audio routed to NVIDIA HDMI for test. Native Wayland deferred; live torrent over VPN not verified.",
+  "candidate_tree_sha256": "a6136b0b34b5cf780c45cbc2d3cf3ee208610d2f4e6e3d531899868afbdb5c9e",
+  "windows_source": "b47b13f86b93ae44d56e854c2617954bed51ca00",
+  "windows_run_id": 52742548613,
+  "windows_sha256": "c4a1b0b2906c970c29c72a3dcbb772799339c8964ee1697704ea63ea20e7d9c3",
+  "appimage_source": "1687d0d762697f0e3403c6a81a03c45518915773",
+  "appimage_run_id": 52738640809,
+  "appimage_sha256": "095dc0a1e24c9616dc20beffcffb591cf78415f2577fc26c8f0e39674494b716",
+  "qa_source": "8895201202c04db169ba97edd43de7daebb4b28a",
+  "qa_run_id": 52739779667,
+  "qa_runtime": "c82961acd1b26075a73bb98ccffcbee2f6d7ce52bbd0888bdf616b0b073e06a0",
+  "qa_sha256": "d5900d50e6733e228d386ef4ef32336359f48e8dba162df3433296d1c2f91ccf"
+}
