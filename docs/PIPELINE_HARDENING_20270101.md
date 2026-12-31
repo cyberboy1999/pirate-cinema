@@ -20,3 +20,11 @@ Follow-up to stable v1.0.3; its tag, assets and main remain untouched. Candidate
 ## Remaining acceptance gates
 
 Full three-platform CI must exercise the new smoke scripts before merging. Do not publish this candidate. Real GUI playback/seek/position preservation and Windows update-profile testing remain to be implemented/verified. TUN and native Wayland remain separate real-device checks. After P0 is proven, P1: version-pinned FFmpeg/Rust/AppImage runtime, cache invalidation and measured cold/warm runs; remove redundant Arch native rebuild only after its replacement is qualified. Download Center is outside the release workflow and needs no regeneration per release.
+
+## Candidate CI #97: diagnostic follow-up
+
+Run 53026000554 failed only the new normal-close gates on Windows and Arch: the actual package launched and reached the prior window/database checks, then did not exit within 20 seconds. Flatpak passed. Do not treat either timeout as a passing package. The stable application's Rust sources are identical to the initial test candidate; the cause remains unconfirmed.
+
+Reproduction constraints: the exact stable AppImage SHA-256 verified in a disposable Debian cloud lab. Xvfb, DBus, Openbox and libraries were obtained and unpacked without system installation; both DBus and X11 local socket creation are denied by the cloud runtime, so no successful desktop reproduction is claimed. Two isolated Windows Sandbox attempts did not reach a verified app window and were stopped. The user's installed application and personal profile were not altered.
+
+The next candidate keeps the existing 20-second normal-close timeout, waits for an opt-in round trip from an actual rendered `.app-shell`, and records static lifecycle markers through the native close hook, playback flush, owned-process shutdown and close enqueue. Missing markers fail closed; this is a targeted diagnostic and a stronger startup gate, not a proven shutdown fix. The marker file is precreated in the disposable profile; no user content or credentials are recorded. Review the exact candidate logs before changing production shutdown logic.

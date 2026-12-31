@@ -37,23 +37,34 @@ if ($LASTEXITCODE -ne 0) { throw 'Installed FFmpeg cannot decode both fixture st
 # Use a fresh profile and disable close-to-tray so CloseMainWindow exercises clean shutdown.
 $env:PIRATE_CINEMA_DATA_DIR = $profile
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root 'webview2'
+$env:PIRATE_CINEMA_SMOKE_TRACE = Join-Path $root 'lifecycle.log'
+[IO.File]::WriteAllText($env:PIRATE_CINEMA_SMOKE_TRACE, '')
 [IO.File]::WriteAllText((Join-Path $profile 'settings.json'), '{"onboarding_complete":true,"close_to_tray":false,"language":"en"}')
 $process = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
 try {
-    $deadline = (Get-Date).AddSeconds(40)
+    $deadline = (Get-Date).AddSeconds(60)
     do {
         Start-Sleep -Milliseconds 500
         $process.Refresh()
         if ($process.HasExited) { throw "Application exited early: $($process.ExitCode)" }
-        $ready = $process.MainWindowHandle -ne 0 -and (Test-Path -LiteralPath (Join-Path $profile 'history.sqlite'))
+        $ready = $process.MainWindowHandle -ne 0 -and (Test-Path -LiteralPath (Join-Path $profile 'history.sqlite')) -and ((Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE) -contains 'ui_ready')
     } until ($ready -or (Get-Date) -ge $deadline)
-    if (-not $ready) { throw 'Installed application did not create its window and isolated history database' }
-    if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(20000)) { throw 'Application did not close normally' }
+    if (-not $ready) { throw 'Installed application did not create its window, isolated history database and rendered UI' }
+    if (-not $process.CloseMainWindow()) { throw 'Window refused CloseMainWindow request' }
+    if (-not $process.WaitForExit(20000)) { throw 'Application did not close normally' }
     if ($process.ExitCode -ne 0) { throw "Application exit $($process.ExitCode)" }
+    $markers = Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
+    foreach ($marker in @('close_requested', 'progress_flushed', 'shutdown_worker_finished', 'close_enqueued')) {
+        if ($markers -notcontains $marker) { throw "Missing lifecycle marker: $marker" }
+    }
 } finally {
+    Write-Output '--- application lifecycle ---'
+    Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
+
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     Remove-Item Env:\PIRATE_CINEMA_DATA_DIR -ErrorAction SilentlyContinue
     Remove-Item Env:\WEBVIEW2_USER_DATA_FOLDER -ErrorAction SilentlyContinue
+    Remove-Item Env:\PIRATE_CINEMA_SMOKE_TRACE -ErrorAction SilentlyContinue
 }
 # Never claim full player playback here: this checks the installed binary/window and the bundled FFmpeg.
 Write-Output 'PASS: accepted NSIS EXE installed; FFmpeg synthetic H.264/AAC seek/decode; isolated window/history startup and normal close.'

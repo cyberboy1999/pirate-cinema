@@ -407,27 +407,40 @@ fn App() -> Element {
             if *window_id != close_window.window.id() || *closing.peek() {
                 return;
             }
+            smoke_trace("close_requested");
             let close_to_tray = settings_path()
                 .ok()
                 .and_then(|path| settings::load_preferences(&path).ok())
                 .map(|preferences| preferences.close_to_tray)
                 .unwrap_or(true);
             if close_to_tray && has_tray {
+                smoke_trace("close_to_tray");
                 close_window.set_close_behavior(dioxus::desktop::WindowCloseBehaviour::WindowHides);
                 return;
             }
+            smoke_trace("shutdown_requested");
             closing.set(true);
             close_window.set_close_behavior(dioxus::desktop::WindowCloseBehaviour::WindowHides);
             let close_window = close_window.clone();
             spawn(async move {
+                smoke_trace("shutdown_task_started");
                 flush_web_progress().await;
-                let _ = tokio::task::spawn_blocking(shutdown_owned_processes).await;
+                smoke_trace("progress_flushed");
+                let result = tokio::task::spawn_blocking(shutdown_owned_processes).await;
+                smoke_trace(if result.is_ok() {
+                    "shutdown_worker_finished"
+                } else {
+                    "shutdown_worker_error"
+                });
                 close_window
                     .set_close_behavior(dioxus::desktop::WindowCloseBehaviour::WindowCloses);
                 close_window.close();
+                smoke_trace("close_enqueued");
             });
         }
     });
+    // In packaged smoke tests, acknowledge an actual rendered DOM before asking the OS to close.
+    use_future(smoke_ready);
     let visibility_window = desktop.clone();
     use_future(move || {
         let visibility_window = visibility_window.clone();
@@ -2303,6 +2316,39 @@ fn App() -> Element {
     view
 }
 
+// Opt-in CI trace: only an already-created file, only fixed lifecycle markers.
+// This neither changes normal shutdown behavior nor writes user content.
+fn smoke_trace(event: &str) {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("PIRATE_CINEMA_SMOKE_TRACE") {
+        if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open(path) {
+            let _ = writeln!(file, "{event}");
+        }
+    }
+}
+
+async fn smoke_ready() {
+    if std::env::var_os("PIRATE_CINEMA_SMOKE_TRACE").is_none() {
+        return;
+    }
+    smoke_trace("ui_probe_started");
+    // A native handle and SQLite file can precede the WebView's first rendered UI.
+    for _ in 0..40 {
+        let mut eval = document::eval(
+            "requestAnimationFrame(() => dioxus.send(!!document.querySelector('.app-shell') && !document.hidden));",
+        );
+        if matches!(
+            tokio::time::timeout(Duration::from_millis(750), eval.recv::<bool>()).await,
+            Ok(Ok(true))
+        ) {
+            smoke_trace("ui_ready");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    smoke_trace("ui_probe_timeout");
+}
+
 struct ShutdownGuard;
 
 #[component]
@@ -2327,7 +2373,9 @@ impl Drop for MetadataSyncGuard {
 
 impl Drop for ShutdownGuard {
     fn drop(&mut self) {
+        smoke_trace("shutdown_guard_started");
         shutdown_owned_processes();
+        smoke_trace("shutdown_guard_finished");
     }
 }
 
