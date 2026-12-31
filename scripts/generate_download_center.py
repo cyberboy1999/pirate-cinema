@@ -73,39 +73,18 @@ def card(asset):
 
 
 def banner(mobile=False):
-    width, height = (600, 300) if mobile else (1200, 300)
+    width, height = (600, 210) if mobile else (1200, 220)
     logo = (ROOT / 'assets/readme/icons/brand.svg').read_text(encoding='utf-8')
     paths = re.search(r'<path[^>]+/>', logo).group()
-    body = f'<g transform="translate({width-205} 34) scale(.34)" fill="{THEME["accent"]}" opacity=".8">{paths}</g>'
-    body += text(40, 85, 'Pirate Cinema', 43 if mobile else 64, weight=650)
-    body += text(40, 133, 'Your library. Your screen.', 23 if mobile else 30)
-    body += text(40, 171, 'Local-first streaming. Built with Rust.', 18 if mobile else 22, 'muted')
-    body += text(40, 224 if mobile else 216, 'Windows  ·  Linux  ·  Android', 17, 'muted')
-    for i, edition in enumerate(REPOS):
-        label = f'{edition.title()} Latest'
-        x = (24 if mobile else 40) if i == 0 else (244 if mobile else 480)
-        body += text(x, 275, clipped(label, 20), 21 if mobile else 24, 'accent', 600)
-    return svg(width, height, 'Pirate Cinema — Desktop and Android', body)
-
-
-def banner_slice(image, offset, width, total):
-    # One continuous scene, independently linked as adjacent README images.
-    return image.replace(f'width="{total}" height="300" viewBox="0 0 {total} 300"',
-                         f'width="{width}" height="300" viewBox="{offset} 0 {width} 300"', 1)
+    position = 'translate(410 31) scale(.31)' if mobile else 'translate(924 20) scale(.42)'
+    body = f'<g transform="{position}" fill="{THEME["accent"]}" opacity=".95">{paths}</g>'
+    body += text(36 if mobile else 72, 122 if mobile else 140, 'Pirate Cinema', 48 if mobile else 82, weight=650)
+    return svg(width, height, 'Pirate Cinema', body)
 
 
 def make_files():
     files = {'banner.svg': banner(), 'banner-mobile.svg': banner(True)}
-    pieces = []
-    for name, percent, offset in [('desktop', 38, 0), ('android', 30, 38), ('art', 32, 68)]:
-        for mobile, total in [(False, 1200), (True, 600)]:
-            suffix = '-mobile' if mobile else ''
-            files[f'banner-{name}{suffix}.svg'] = banner_slice(files[f'banner{suffix}.svg'], total*offset//100, total*percent//100, total)
-        alt = f"Pirate Cinema — {name.title()} latest release" if name in REPOS else 'Pirate Cinema ship mark'
-        piece = f'<picture><source media="(max-width: 600px)" srcset="assets/readme/banner-{name}-mobile.svg"><img src="assets/readme/banner-{name}.svg" alt="{escaped(alt)}" width="{percent}%"></picture>'
-        if name in REPOS:
-            piece = f'<a href="{latest(name)}">{piece}</a>'
-        pieces.append(piece)
+    hero = '<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg"><img src="assets/readme/banner.svg" alt="Pirate Cinema" width="100%"></picture></p>'
     links, details = [], []
     for edition, key, platform, architecture, kind, fmt in CARDS:
         path = f'download/{edition}/generated-{key}.svg'
@@ -115,7 +94,7 @@ def make_files():
     for edition, repo in REPOS.items():
         url = f'https://github.com/{repo}'
         details.append(f'{edition.title()}: [Latest release]({latest(edition)}) · [All releases]({url}/releases) · [Source]({url})')
-    block = [START, '<p align="center">' + ''.join(pieces) + '</p>', '',
+    block = [START, hero, '',
              '## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '',
              'Open the latest release and choose the matching file under Assets. / Откройте актуальный релиз и выберите нужный файл в Assets.', '',
              ' '.join(links), '', '<br>\n'.join(details), '',

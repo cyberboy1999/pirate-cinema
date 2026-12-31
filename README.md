@@ -1,7 +1,7 @@
 # Pirate Cinema
 
 <!-- DOWNLOAD_CENTER_START -->
-<p align="center"><a href="https://github.com/cyberboy1999/pirate-cinema/releases/latest"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-desktop-mobile.svg"><img src="assets/readme/banner-desktop.svg" alt="Pirate Cinema — Desktop latest release" width="38%"></picture></a><a href="https://github.com/cyberboy1999/pirate-cinema-android/releases/latest"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-android-mobile.svg"><img src="assets/readme/banner-android.svg" alt="Pirate Cinema — Android latest release" width="30%"></picture></a><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-art-mobile.svg"><img src="assets/readme/banner-art.svg" alt="Pirate Cinema ship mark" width="32%"></picture></p>
+<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg"><img src="assets/readme/banner.svg" alt="Pirate Cinema" width="100%"></picture></p>
 
 ## Download / Скачать
 

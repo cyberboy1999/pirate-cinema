@@ -32,7 +32,7 @@ class DownloadCenterTests(unittest.TestCase):
             self.assertIn('Open release', files[path])
             self.assertNotIn('MiB', files[path])
         for edition, repo in dc.REPOS.items():
-            self.assertIn(f'<a href="https://github.com/{repo}/releases/latest">', block)
+            self.assertIn(f'https://github.com/{repo}/releases/latest', block)
         self.assertNotIn('/releases/tag/', block)
         self.assertNotIn('/releases/download/', block)
         self.assertNotIn('v1.0.3', block)
@@ -48,13 +48,17 @@ class DownloadCenterTests(unittest.TestCase):
         files, block = dc.make_files()
         for value in files.values():
             ET.fromstring(value)
-        self.assertIn('Desktop Latest', files['banner.svg'])
-        self.assertIn('Android Latest', files['banner.svg'])
-        for mobile, total in [(False, 1200), (True, 600)]:
-            suffix = '-mobile' if mobile else ''
-            for name, percent, offset in [('desktop', 38, 0), ('android', 30, 38), ('art', 32, 68)]:
-                node = ET.fromstring(files[f'banner-{name}{suffix}.svg'])
-                self.assertEqual(node.attrib['viewBox'], f'{total*offset//100} 0 {total*percent//100} 300')
+        ns = {'svg': 'http://www.w3.org/2000/svg'}
+        for name, viewbox in [('banner.svg', '0 0 1200 220'), ('banner-mobile.svg', '0 0 600 210')]:
+            node = ET.fromstring(files[name])
+            self.assertEqual(node.attrib['viewBox'], viewbox)
+            self.assertEqual([x.text for x in node.findall('.//svg:text', ns)], ['Pirate Cinema'])
+            self.assertTrue(node.findall('.//svg:path', ns))
+        hero = block.split('## Download /')[0]
+        self.assertNotIn('<a ', hero)
+        self.assertIn('assets/readme/banner.svg', hero)
+        self.assertIn('assets/readme/banner-mobile.svg', hero)
+        self.assertEqual(sum(name.startswith('banner') for name in files), 2)
 
     def test_download_workflow_manual_only_and_no_release_dependency(self):
         workflow = (ROOT / '.github/workflows/update-download-center.yml').read_text(encoding='utf-8')
