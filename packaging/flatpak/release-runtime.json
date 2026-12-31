@@ -1,12 +1,12 @@
 {
-  "commit": null,
-  "evidence": null,
-  "windows_evidence": null,
-  "appimage_evidence": null,
-  "candidate_tree_sha256": null,
-  "source": null,
-  "run_id": null,
-  "windows_sha256": null,
-  "appimage_sha256": null,
-  "flatpak_sha256": null
+  "commit": "18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a",
+  "evidence": "CI 53010714130 Flatpak packaging and runtime validation passed; equivalent native CachyOS package previously installed and synthetic MPEG-TS/local HTTP HLS EOS verified, full final Flatpak GUI playback not manually qualified. Owner accepted stable inclusion with this limitation; GNOME runtime not globally patched.",
+  "windows_evidence": "CI 53010714130 Windows all-target/all-feature tests, clippy, production Rust binary and NSIS installer passed. Previous equivalent candidate tested by owner with TUN VPN search/add/playback; final installer not manually qualified.",
+  "appimage_evidence": "CI 53010714130 Linux and Arch packaged-app smoke completed successfully; previous equivalent CachyOS XWayland playback tested by owner, final exact package not manually qualified.",
+  "candidate_tree_sha256": "8db9f254d0d18c1cf6b19fb63d57967878f28edc14171baafb3b7db7424ec6cc",
+  "source": "4e3879e90c2404b90eed132ffdba1a466fa3504b",
+  "run_id": 53010714130,
+  "windows_sha256": "3e0b89f1abb544817960ffc6ab7cb7870386e8b072589a8e421423850cb7fba5",
+  "appimage_sha256": "69d7f439b752a54e4c71e87397eb6403397928c86d109e1afd8750609e77d94d",
+  "flatpak_sha256": "3b39539e60d49f2e3b2f4591f86fb1d0f4979b8f31b859c1207a2b88c50fd24c"
 }
