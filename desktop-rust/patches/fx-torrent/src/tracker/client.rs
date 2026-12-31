@@ -7,7 +7,7 @@ use crate::tracker::{
 };
 use crate::{InfoHash, Metrics};
 use derive_more::Display;
-use futures::future;
+use futures::{future, stream, StreamExt};
 use fx_callback::{Callback, MultiThreadedCallback, Subscription};
 use itertools::Itertools;
 use log::{debug, info, trace, warn};
@@ -21,7 +21,7 @@ use tokio::{select, time};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-const DEFAULT_ANNOUNCEMENT_INTERVAL: Duration = Duration::from_secs(60);
+const DEFAULT_ANNOUNCEMENT_INTERVAL: Duration = Duration::from_secs(10);
 const STATS_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Aggregated announcement result returned by one or more trackers.
@@ -336,6 +336,7 @@ impl TrackerClient {
         let result = self
             .sender
             .send(|tx| TrackerClientCommand::AnnounceAll {
+                handles: None,
                 info_hash: info_hash.clone(),
                 event,
                 response: tx,
@@ -380,6 +381,24 @@ impl TrackerClient {
     pub async fn make_announcement_to_all(&self, info_hash: &InfoHash, event: AnnounceEvent) {
         self.sender
             .fire_and_forget(TrackerClientCommand::AnnounceAll {
+                handles: None,
+                info_hash: info_hash.clone(),
+                event,
+                response: Reply::empty(),
+            })
+            .await;
+    }
+
+    /// Queue the initial announcement for newly connected trackers as a batch.
+    pub(crate) async fn make_announcement_to_handles(
+        &self,
+        handles: Vec<TrackerHandle>,
+        info_hash: &InfoHash,
+        event: AnnounceEvent,
+    ) {
+        self.sender
+            .fire_and_forget(TrackerClientCommand::AnnounceAll {
+                handles: Some(handles),
                 info_hash: info_hash.clone(),
                 event,
                 response: Reply::empty(),
@@ -566,6 +585,7 @@ enum TrackerClientCommand {
     },
     /// Announce the event to all active trackers.
     AnnounceAll {
+        handles: Option<Vec<TrackerHandle>>,
         info_hash: InfoHash,
         event: AnnounceEvent,
         response: Reply<AnnouncementResult>,
@@ -641,6 +661,8 @@ impl InnerClient {
     async fn run(&mut self, mut command_receiver: ChannelReceiver<TrackerClientCommand>) {
         let mut announcement_tick = time::interval(DEFAULT_ANNOUNCEMENT_INTERVAL);
         let mut stats_interval = time::interval(STATS_INTERVAL);
+        announcement_tick.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
+        stats_interval.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
 
         loop {
             select! {
@@ -706,10 +728,14 @@ impl InnerClient {
                 response,
             } => response.send(self.discovered_peers(&info_hash)),
             TrackerClientCommand::AnnounceAll {
+                handles,
                 info_hash,
                 event,
                 response,
-            } => response.send(self.announce_all(&info_hash, event).await),
+            } => response.send(
+                self.announce_all(&info_hash, event, handles.as_deref())
+                    .await,
+            ),
             TrackerClientCommand::Announce {
                 handle,
                 info_hash,
@@ -924,6 +950,7 @@ impl InnerClient {
         &mut self,
         info_hash: &InfoHash,
         event: AnnounceEvent,
+        handles: Option<&[TrackerHandle]>,
     ) -> AnnouncementResult {
         // early exit if the torrent is not tracked
         if !self.torrents.contains_key(info_hash) {
@@ -937,32 +964,31 @@ impl InnerClient {
         let mut result = AnnouncementResult::default();
         let mut total_peers = 0;
 
-        // start announcing the given hash to each tracker simultaneously
-        let futures: Vec<_> = {
-            let torrent = &self.torrents[info_hash];
-            self.active_trackers()
-                .await
-                .map(|tracker| {
-                    Self::announce_tracker(
-                        tracker,
-                        info_hash,
-                        event,
-                        torrent.peer_id,
-                        torrent.peer_port,
-                        torrent.metrics.completed_size.total(),
-                        torrent.metrics.bytes_remaining(),
-                    )
-                })
-                .collect()
-        };
-
-        // wait for all responses to complete
-        let responses = future::join_all(futures).await;
-        let torrent = match self.torrents.get_mut(info_hash) {
-            Some(torrent) => torrent,
-            None => unreachable!(),
-        };
-        for response in responses {
+        // Snapshot handles and announce data so fast responses can publish peers
+        // immediately, even while another tracker is timing out.
+        let trackers: Vec<_> = self
+            .active_trackers()
+            .await
+            .filter(|tracker| handles.is_none_or(|handles| handles.contains(&tracker.handle())))
+            .cloned()
+            .collect();
+        let torrent = &self.torrents[info_hash];
+        let peer_id = torrent.peer_id;
+        let port = torrent.peer_port;
+        let completed = torrent.metrics.completed_size.total();
+        let remaining = torrent.metrics.bytes_remaining();
+        let mut responses = stream::iter(trackers.into_iter().map(|tracker| async move {
+            Self::announce_tracker(
+                &tracker, info_hash, event, peer_id, port, completed, remaining,
+            )
+            .await
+        }))
+        .buffer_unordered(8);
+        while let Some(response) = responses.next().await {
+            let torrent = self
+                .torrents
+                .get_mut(info_hash)
+                .expect("registered torrent");
             match response {
                 Ok(response) => {
                     result.total_leechers += response.leechers;
@@ -1018,32 +1044,46 @@ impl InnerClient {
     ///
     /// This method is called by the periodic task loop and respects the
     /// per-tracker announcement interval and last announcement timestamp.
-    async fn do_automatic_announcements(&self) {
+    async fn do_automatic_announcements(&mut self) {
         let now = Instant::now();
-
-        for (info_hash, torrent) in self
+        let mut trackers = Vec::new();
+        for tracker in &self.trackers {
+            if tracker.announcement_due(now).await {
+                trackers.push(tracker.clone());
+            }
+        }
+        let hashes: Vec<_> = self
             .torrents
             .iter()
             .filter(|(_, torrent)| torrent.is_announcing)
-        {
-            for tracker in self.active_trackers().await {
-                let interval = tracker.announcement_interval().await;
-                let last_announcement = tracker.last_announcement().await;
-                let delta = now - last_announcement;
-
-                if delta.as_secs() >= interval {
-                    if let Err(err) = Self::announce_tracker(
-                        tracker,
-                        &info_hash,
+            .map(|(hash, _)| hash.clone())
+            .collect();
+        for info_hash in hashes {
+            let torrent = &self.torrents[&info_hash];
+            let peer_id = torrent.peer_id;
+            let port = torrent.peer_port;
+            let completed = torrent.metrics.completed_size.total();
+            let remaining = torrent.metrics.bytes_remaining();
+            let mut replies = stream::iter(trackers.iter().cloned().map(|tracker| {
+                let hash = &info_hash;
+                async move {
+                    Self::announce_tracker(
+                        &tracker,
+                        hash,
                         AnnounceEvent::Started,
-                        torrent.peer_id,
-                        torrent.peer_port,
-                        torrent.metrics.completed_size.total(),
-                        torrent.metrics.bytes_remaining(),
+                        peer_id,
+                        port,
+                        completed,
+                        remaining,
                     )
                     .await
-                    {
-                        debug!("Tracker {} failed to make announcement, {}", tracker, err);
+                }
+            }))
+            .buffer_unordered(8);
+            while let Some(reply) = replies.next().await {
+                if let Ok(response) = reply {
+                    if let Some(torrent) = self.torrents.get_mut(&info_hash) {
+                        Self::add_peers(&info_hash, &response.peers, torrent, &self.callbacks);
                     }
                 }
             }

@@ -13,7 +13,8 @@ use std::fmt::{Debug, Display, Formatter};
 use std::io;
 use std::io::{Cursor, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 use tokio::select;
 use tokio::sync::Mutex;
@@ -25,6 +26,7 @@ pub use server::*;
 
 const PROTOCOL_ID: u64 = 0x41727101980; // see BEP15
 const PACKET_SIZE: usize = 16 * 1024;
+const SESSION_TTL: Duration = Duration::from_secs(55);
 
 /// The UDP connection of a tracker.
 #[derive(Debug, Display)]
@@ -32,6 +34,7 @@ const PACKET_SIZE: usize = 16 * 1024;
 pub struct UdpConnection {
     handle: TrackerHandle,
     session: UdpConnectionSession,
+    session_valid_at: Mutex<Option<Instant>>,
     metrics: ConnectionMetrics,
     cancellation_token: CancellationToken,
 }
@@ -59,38 +62,20 @@ impl UdpConnection {
         Self::establish_connection(&handle, addrs, &socket, timeout).await?;
 
         // initialize the instance
-        let mut instance = Self {
+        let instance = Self {
             handle,
             session: UdpConnectionSession {
-                connection_id: PROTOCOL_ID, // the magical connection id constant, see BEP15
-                transaction_id: Self::generate_transaction_id(),
+                connection_id: AtomicU64::new(PROTOCOL_ID),
+                transaction_id: AtomicU32::new(Self::generate_transaction_id()),
                 socket,
             },
+            session_valid_at: Mutex::new(None),
             metrics: Default::default(),
             cancellation_token: Default::default(),
         };
-        // try to establish a connection with the tracker
-        instance.send(RequestPayload::Connect).await?;
-        // await the response from the tracker
-        let response = instance.read().await?;
-        match response.payload {
-            ResponsePayload::Connection(connection_id) => {
-                debug!(
-                    "Udp tracker client {} received connect({}) response",
-                    instance.handle, connection_id
-                );
-                // update the active connection session
-                instance.session.connection_id = connection_id;
-            }
-            _ => {
-                return Err(TrackerError::Io(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "expected Response::Connection, but got {:?} instead",
-                        response
-                    ),
-                )));
-            }
+        {
+            let mut valid = instance.session_valid_at.lock().await;
+            instance.refresh_session(&mut valid).await?;
         }
 
         Ok(instance)
@@ -99,11 +84,27 @@ impl UdpConnection {
     /// Announce the given torrent hash to the tracker.
     /// This will send the known peer info to the tracker with the type of announcement.
     pub async fn announce(&self, announce: Announcement) -> Result<AnnouncementResponse> {
-        self.do_announce(announce).await
+        let mut valid = self.session_valid_at.lock().await;
+        self.prepare_request(&mut valid).await?;
+        let result = self.do_announce(announce).await;
+        if result.is_err() {
+            *valid = None;
+        }
+        result
     }
 
     /// Scrape the tracker for metrics for one or more info hashes.
     pub async fn scrape(&self, hashes: &[InfoHash]) -> Result<ScrapeResult> {
+        let mut valid = self.session_valid_at.lock().await;
+        self.prepare_request(&mut valid).await?;
+        let result = self.do_scrape(hashes).await;
+        if result.is_err() {
+            *valid = None;
+        }
+        result
+    }
+
+    async fn do_scrape(&self, hashes: &[InfoHash]) -> Result<ScrapeResult> {
         self.send(RequestPayload::Scrape(ScrapeRequest {
             hashes: hashes.to_vec(),
         }))
@@ -146,6 +147,41 @@ impl UdpConnection {
         }
     }
 
+    // BEP15 IDs expire. A tunnel reconnect can also invalidate the remote
+    // session. Serialize each exchange, generate a fresh transaction ID, and
+    // renegotiate after expiry or failure rather than reusing a dead ID.
+    async fn prepare_request(&self, valid: &mut Option<Instant>) -> Result<()> {
+        if valid.is_none_or(|at| at.elapsed() >= SESSION_TTL) {
+            self.refresh_session(valid).await?;
+        }
+        self.session
+            .transaction_id
+            .store(Self::generate_transaction_id(), Ordering::Relaxed);
+        Ok(())
+    }
+
+    async fn refresh_session(&self, valid: &mut Option<Instant>) -> Result<()> {
+        *valid = None;
+        self.session
+            .connection_id
+            .store(PROTOCOL_ID, Ordering::Relaxed);
+        self.session
+            .transaction_id
+            .store(Self::generate_transaction_id(), Ordering::Relaxed);
+        self.send(RequestPayload::Connect).await?;
+        match self.read().await?.payload {
+            ResponsePayload::Connection(id) => {
+                self.session.connection_id.store(id, Ordering::Relaxed);
+                *valid = Some(Instant::now());
+                Ok(())
+            }
+            _ => Err(TrackerError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "expected UDP connection response",
+            ))),
+        }
+    }
+
     /// Returns the connection metrics.
     pub fn metrics(&self) -> &ConnectionMetrics {
         &self.metrics
@@ -170,9 +206,9 @@ impl UdpConnection {
             request
         );
         let bytes: Vec<u8> = RequestMessage {
-            connection_id: self.session.connection_id,
+            connection_id: self.session.connection_id.load(Ordering::Relaxed),
             action: request.action(),
-            transaction_id: self.session.transaction_id,
+            transaction_id: self.session.transaction_id.load(Ordering::Relaxed),
             payload: request,
         }
         .try_into()?;
@@ -194,36 +230,29 @@ impl UdpConnection {
             self.session.socket.peer_addr()?
         );
         let mut buffer = vec![0; PACKET_SIZE];
-        let buffer_size = tokio::time::timeout(
-            Duration::from_secs(3),
-            self.session.socket.recv(&mut buffer),
-        )
-        .await?
-        .map_err(|e| {
-            self.metrics.timeouts.inc();
-            TrackerError::from(e)
-        })?;
-
-        // make sure we shrink the buffer to the expected size before returning
-        self.metrics.bytes_in.inc_by(buffer_size as u64);
-        let message = ResponseMessage::try_from(PayloadParser {
-            bytes: &buffer[..buffer_size],
-            addr: &self.session.socket.local_addr()?,
-        })?;
-
-        // verify if the transaction id matches
-        if message.transaction_id != self.session.transaction_id {
-            return Err(TrackerError::Io(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid transaction id",
-            )));
+        let transaction_id = self.session.transaction_id.load(Ordering::Relaxed);
+        let result = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let size = select! {
+                    _ = self.cancellation_token.cancelled() => return Err(TrackerError::Connection("connection is being closed".into())),
+                    result = self.session.socket.recv(&mut buffer) => result?,
+                };
+                self.metrics.bytes_in.inc_by(size as u64);
+                // Ignore delayed responses to previous requests without resetting
+                // the deadline of the current exchange.
+                if size < 8 || u32::from_be_bytes(buffer[4..8].try_into().unwrap()) != transaction_id { continue; }
+                return ResponseMessage::try_from(PayloadParser {
+                    bytes: &buffer[..size], addr: &self.session.socket.local_addr()?,
+                });
+            }
+        }).await;
+        match result {
+            Ok(message) => message,
+            Err(error) => {
+                self.metrics.timeouts.inc();
+                Err(error.into())
+            }
         }
-
-        debug!(
-            "Udp tracker client {} received message {:?}",
-            self.handle, message
-        );
-        Ok(message)
     }
 
     async fn do_announce(&self, announce: Announcement) -> Result<AnnouncementResponse> {
@@ -276,7 +305,7 @@ impl UdpConnection {
 
     fn generate_transaction_id() -> u32 {
         // don't use 0, because that has special meaning (uninitialized)
-        rand::random::<u32>() + 1
+        rand::random::<u32>().max(1)
     }
 
     async fn establish_connection(
@@ -707,8 +736,8 @@ impl Display for AddressManager {
 /// Contains the session information about an active udp connection.
 #[derive(Debug)]
 struct UdpConnectionSession {
-    transaction_id: u32,
-    connection_id: u64,
+    transaction_id: AtomicU32,
+    connection_id: AtomicU64,
     socket: UdpSocket,
 }
 
@@ -1210,7 +1239,8 @@ mod tests {
             let (client, _server) = udp_connection_pair!();
 
             assert_ne!(
-                PROTOCOL_ID, client.session.connection_id,
+                PROTOCOL_ID,
+                client.session.connection_id.load(Ordering::Relaxed),
                 "expected the connection ID to have been updated"
             );
         }
@@ -1230,7 +1260,10 @@ mod tests {
             let (mut client, _server) = udp_connection_pair!();
 
             // modify the client connection id
-            client.session.connection_id = rng().next_u64();
+            client
+                .session
+                .connection_id
+                .store(rng().next_u64(), Ordering::Relaxed);
 
             // make an announcement to the server
             let result = client

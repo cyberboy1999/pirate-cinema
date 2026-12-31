@@ -1461,6 +1461,249 @@ mod tests {
         assert_eq!(ram_budget::used_bytes(), 0, "shared buffer did not release");
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "real-time retry cooldown integration test; loopback only"]
+    async fn tracker_client_automatically_retries_and_publishes_new_peers() -> anyhow::Result<()> {
+        use fx_torrent::{
+            peer::PeerId,
+            tracker::{AnnounceEvent, TrackerClient, TrackerEntry, TrackerState},
+            InfoHash, Metrics,
+        };
+        use std::{
+            str::FromStr,
+            sync::atomic::{AtomicBool, Ordering},
+        };
+        let available = Arc::new(AtomicBool::new(false));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let app = Router::new().route(
+            "/announce",
+            get({
+                let available = available.clone();
+                move || {
+                    let available = available.clone();
+                    async move {
+                        if available.load(Ordering::SeqCst) {
+                            let mut body = b"d8:intervali60e5:peers6:".to_vec();
+                            body.extend_from_slice(&[127, 0, 0, 1, 0x1a, 0xe1]);
+                            body.push(b'e');
+                            (StatusCode::OK, body)
+                        } else {
+                            (
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                b"temporary route failure".to_vec(),
+                            )
+                        }
+                    }
+                }
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let client = TrackerClient::new(Duration::from_secs(3));
+        let hash = InfoHash::from_str(&"b".repeat(40))?;
+        client
+            .add_torrent(PeerId::new(), 6882, hash.clone(), Metrics::new())
+            .await?;
+        let handle = client
+            .add_tracker_entry(TrackerEntry {
+                tier: 0,
+                url: format!("http://{address}/announce").parse()?,
+            })
+            .await?;
+        let tracker = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if let Some(tracker) = client.get(&handle).await {
+                    break tracker;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        for _ in 0..7 {
+            client.announce_all(&hash, AnnounceEvent::Started).await;
+        }
+        assert_eq!(tracker.state().await, TrackerState::Disabled);
+        assert!(client
+            .discovered_peers(&hash)
+            .await
+            .unwrap_or_default()
+            .is_empty());
+        available.store(true, Ordering::SeqCst);
+        let start = std::time::Instant::now();
+        tokio::time::timeout(Duration::from_secs(35), async {
+            loop {
+                if client
+                    .discovered_peers(&hash)
+                    .await
+                    .unwrap_or_default()
+                    .contains(&"127.0.0.1:6881".parse().unwrap())
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await?;
+        assert_eq!(tracker.state().await, TrackerState::Active);
+        println!(
+            "automatic tracker recovery and peer publication after {:.2}s",
+            start.elapsed().as_secs_f64()
+        );
+        server.abort();
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn udp_tracker_renegotiates_after_session_failure_and_ignores_old_packets(
+    ) -> anyhow::Result<()> {
+        use fx_torrent::{
+            peer::PeerId,
+            tracker::{AnnounceEvent, Announcement, Tracker},
+            InfoHash,
+        };
+        use std::str::FromStr;
+        let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
+        let address = server.local_addr()?;
+        let worker = tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            let mut first_transaction = None;
+            let mut transactions = std::collections::HashSet::new();
+            for (step, action, id) in [
+                (0, 0u32, 0x41727101980u64),
+                (1, 1, 0x1111),
+                (2, 0, 0x41727101980),
+                (3, 1, 0x2222),
+            ] {
+                let (size, peer) =
+                    tokio::time::timeout(Duration::from_secs(5), server.recv_from(&mut buf))
+                        .await??;
+                anyhow::ensure!(size >= 16);
+                assert_eq!(u64::from_be_bytes(buf[..8].try_into()?), id);
+                assert_eq!(u32::from_be_bytes(buf[8..12].try_into()?), action);
+                let tx = u32::from_be_bytes(buf[12..16].try_into()?);
+                assert!(transactions.insert(tx));
+                let mut reply = Vec::new();
+                match step {
+                    0 | 2 => {
+                        reply.extend_from_slice(&0u32.to_be_bytes());
+                        reply.extend_from_slice(&tx.to_be_bytes());
+                        reply.extend_from_slice(
+                            &(if step == 0 { 0x1111u64 } else { 0x2222u64 }).to_be_bytes(),
+                        );
+                    }
+                    1 => {
+                        first_transaction = Some(tx);
+                        reply.extend_from_slice(&3u32.to_be_bytes());
+                        reply.extend_from_slice(&tx.to_be_bytes());
+                        reply.extend_from_slice(b"connection id expired");
+                    }
+                    _ => {
+                        let mut stale = 3u32.to_be_bytes().to_vec();
+                        stale.extend_from_slice(&first_transaction.unwrap().to_be_bytes());
+                        stale.extend_from_slice(b"stale");
+                        server.send_to(&stale, peer).await?;
+                        reply.extend_from_slice(&1u32.to_be_bytes());
+                        reply.extend_from_slice(&tx.to_be_bytes());
+                        reply.extend_from_slice(&60u32.to_be_bytes());
+                        reply.extend_from_slice(&0u32.to_be_bytes());
+                        reply.extend_from_slice(&1u32.to_be_bytes());
+                        reply.extend_from_slice(&[127, 0, 0, 1, 0x1a, 0xe1]);
+                    }
+                }
+                server.send_to(&reply, peer).await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        });
+        let tracker = Tracker::builder()
+            .url(format!("udp://{address}/announce").parse()?)
+            .build()
+            .await?;
+        let announce = || Announcement {
+            info_hash: InfoHash::from_str(&"a".repeat(40)).unwrap(),
+            peer_id: PeerId::new(),
+            peer_port: 6881,
+            event: AnnounceEvent::Started,
+            bytes_completed: 0,
+            bytes_remaining: 100,
+        };
+        assert!(tracker.announce(announce()).await.is_err());
+        let response = tracker.announce(announce()).await?;
+        assert_eq!(
+            response.peers,
+            ["127.0.0.1:6881".parse::<std::net::SocketAddr>()?]
+        );
+        worker.await??;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tracker_recovers_after_repeated_network_failures_without_head_probe(
+    ) -> anyhow::Result<()> {
+        use fx_torrent::{
+            peer::PeerId,
+            tracker::{AnnounceEvent, Announcement, Tracker, TrackerState},
+            InfoHash,
+        };
+        use std::{
+            str::FromStr,
+            sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+        };
+        let available = Arc::new(AtomicBool::new(false));
+        let requests = Arc::new(AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let app = Router::new().route(
+            "/announce",
+            get({
+                let available = available.clone();
+                let requests = requests.clone();
+                move || {
+                    let available = available.clone();
+                    let requests = requests.clone();
+                    async move {
+                        requests.fetch_add(1, Ordering::SeqCst);
+                        if available.load(Ordering::SeqCst) {
+                            (StatusCode::OK, "d8:intervali60e5:peers0:e")
+                        } else {
+                            (StatusCode::SERVICE_UNAVAILABLE, "temporary route failure")
+                        }
+                    }
+                }
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let tracker = Tracker::builder()
+            .url(format!("http://{address}/announce").parse()?)
+            .build()
+            .await?;
+        assert_eq!(requests.load(Ordering::SeqCst), 0, "no speculative HEAD");
+        let announce = || Announcement {
+            info_hash: InfoHash::from_str(&"a".repeat(40)).unwrap(),
+            peer_id: PeerId::new(),
+            peer_port: 6881,
+            event: AnnounceEvent::Started,
+            bytes_completed: 0,
+            bytes_remaining: 100,
+        };
+        for _ in 0..7 {
+            assert!(tracker.announce(announce()).await.is_err());
+        }
+        assert_eq!(tracker.state().await, TrackerState::Disabled);
+        available.store(true, Ordering::SeqCst);
+        assert!(tracker.announce(announce()).await.is_ok());
+        assert_eq!(tracker.state().await, TrackerState::Active);
+        available.store(false, Ordering::SeqCst);
+        assert!(tracker.announce(announce()).await.is_err());
+        assert_eq!(
+            tracker.state().await,
+            TrackerState::Active,
+            "cumulative errors must not disable a recovered tracker"
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 9);
+        server.abort();
+        Ok(())
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn magnet_receives_metadata_from_a_loopback_peer() -> anyhow::Result<()> {
         let _lock = TEST_BUDGET_LOCK.lock().await;

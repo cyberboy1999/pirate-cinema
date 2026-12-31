@@ -3,14 +3,16 @@ use crate::tracker::{TrackerClient, TrackerClientEvent, TrackerEntry};
 use crate::{InnerTorrent, TorrentContext, TorrentEvent};
 use fx_callback::{Callback, Subscription};
 use log::{debug, trace, warn};
+use std::time::{Duration, Instant};
 
 /// The torrent trackers operation is responsible for adding the known trackers to the torrent.
-/// This operation add the trackers in a "fire-and-forget" mode and only waits for one tracker connection to have been established.
+/// Trackers are added in the background without blocking independent peer discovery.
 #[derive(Debug)]
 pub struct TrackersOperation {
     initialized: bool,
     receiver: Option<Subscription<TrackerClientEvent>>,
     cached_tiered_trackers: Vec<TrackerEntry>,
+    next_retry: Option<Instant>,
 }
 
 impl TrackersOperation {
@@ -19,6 +21,7 @@ impl TrackersOperation {
             initialized: Default::default(),
             receiver: None,
             cached_tiered_trackers: Vec::new(),
+            next_retry: None,
         }
     }
 
@@ -28,14 +31,9 @@ impl TrackersOperation {
         self.add_trackers_from_cache(context).await;
         self.process_tracker_events(context).await;
 
-        // verify if the metadata is known or if there are active tracker connections
-        // if not, we wait for at least one tracker connection
-        let is_metadata_known = context.metadata().info.is_some();
-        if is_metadata_known || context.active_tracker_connections().await > 0 {
-            TorrentOperationResult::Continue
-        } else {
-            TorrentOperationResult::Stop
-        }
+        // A missing/unreachable tracker must not block independent DHT, peer
+        // connection and metadata operations later in the same tick.
+        TorrentOperationResult::Continue
     }
 
     async fn initialize(&mut self, context: &mut TorrentContext) {
@@ -64,6 +62,7 @@ impl TrackersOperation {
         }
 
         self.create_trackers_cache(context).await;
+        self.next_retry = Some(Instant::now() + Duration::from_secs(20));
     }
 
     /// Get the tiered trackers from the metadata of the torrent.
@@ -95,6 +94,14 @@ impl TrackersOperation {
     /// Try to add the trackers from the cache to the torrent.
     #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     async fn add_trackers_from_cache(&mut self, context: &TorrentContext) {
+        // Retry initially unreachable UDP/DNS endpoints after a cooldown. Known
+        // trackers are filtered by the existing add_trackers path.
+        if self.cached_tiered_trackers.is_empty()
+            && self.next_retry.is_none_or(|at| Instant::now() >= at)
+        {
+            self.create_trackers_cache(context).await;
+            self.next_retry = Some(Instant::now() + Duration::from_secs(20));
+        }
         let take = self.cached_tiered_trackers.len().min(3);
         let entries: Vec<_> = self.cached_tiered_trackers.drain(..take).collect();
         if entries.is_empty() {
@@ -163,21 +170,23 @@ impl TrackersOperation {
             Some(tracker) => tracker,
         };
 
-        let mut trackers_changed = false;
+        let mut added = Vec::new();
         let announce_event = context.announce_event();
         while let Ok(event) = receiver.try_recv() {
             match &*event {
                 TrackerClientEvent::TrackerAdded(handle) => {
-                    tracker
-                        .make_announcement(*handle, &context.metadata().info_hash, announce_event)
-                        .await;
-                    trackers_changed = true;
+                    if !added.contains(handle) {
+                        added.push(*handle);
+                    }
                 }
                 _ => {}
             }
         }
 
-        if trackers_changed {
+        if !added.is_empty() {
+            tracker
+                .make_announcement_to_handles(added, &context.metadata().info_hash, announce_event)
+                .await;
             context.invoke_event(TorrentEvent::TrackersChanged);
         }
     }
@@ -234,7 +243,11 @@ mod tests {
         // to achieve this, prevent the initial operation execution from creating the tiered trackers cache
         operation.initialized = true;
         let result = operation.execute(&mut context).await;
-        assert_eq!(TorrentOperationResult::Stop, result, "expected the chain to stop if the metadata is unknown and no tracker connections have yet been established");
+        assert_eq!(
+            TorrentOperationResult::Continue,
+            result,
+            "independent DHT and peer discovery must continue without a tracker connection"
+        );
 
         // create the tiered trackers
         operation.initialized = false;

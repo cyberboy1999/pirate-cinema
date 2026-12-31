@@ -51,21 +51,8 @@ impl TrackerPeersOperation {
         };
         // subscribe to the tracker events
         self.receiver = Some(tracker.subscribe());
-        // retrieve previously discovered peers from the tracker client
-        match tracker
-            .discovered_peers(&context.metadata().info_hash)
-            .await
-        {
-            Some(peers) => {
-                debug!(
-                    "Torrent {} discovered {} initial peer(s)",
-                    context,
-                    peers.len()
-                );
-                context.add_peer_addresses(peers);
-            }
-            None => debug!("Torrent {} discovered no initial peers", context),
-        }
+        // The normal refresh below also retrieves previously discovered peers.
+        // Subscribe first so a slow tracker cannot delay other discovery work.
     }
 
     /// Get the discovered peers from the trackers.
@@ -78,20 +65,19 @@ impl TrackerPeersOperation {
             Some(tracker) => tracker,
         };
 
-        match tracker
-            .discovered_peers(&context.metadata().info_hash)
-            .await
+        match tokio::time::timeout(
+            Duration::from_millis(100),
+            tracker.discovered_peers(&context.metadata().info_hash),
+        )
+        .await
         {
-            Some(peers) => {
-                context.add_peer_addresses(peers);
-            }
-            None => {
-                warn!(
-                    "Torrent {} is no longer being tracked by {}",
-                    context, tracker
-                );
-            }
-        };
+            Ok(Some(peers)) => context.add_peer_addresses(peers),
+            Ok(None) => warn!(
+                "Torrent {} is no longer being tracked by {}",
+                context, tracker
+            ),
+            Err(_) => debug!("Tracker {} is busy; peer events remain subscribed", tracker),
+        }
         self.last_peers_discovery = Some(Instant::now());
     }
 

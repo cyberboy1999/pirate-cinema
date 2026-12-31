@@ -46,21 +46,28 @@ pub struct HttpClient {
 }
 
 impl HttpClient {
-    /// Create a new HTTP tracker client connection.
-    /// It returns an error if the connection to the HTTP tracker server failed.
+    /// Prepare a lazy HTTP tracker client. Checking HEAD here costs a round
+    /// trip and permanently dropped trackers that were briefly unreachable
+    /// during VPN reconnects. The real announce is the reachability check.
     pub async fn new(handle: TrackerHandle, url: Url, timeout: Duration) -> Result<Self> {
-        let client = Client::builder()
+        let loopback = url.host_str().is_some_and(|host| {
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .trim_matches(['[', ']'])
+                    .parse::<IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        });
+        let mut builder = Client::builder()
             .redirect(Policy::limited(3))
-            .timeout(timeout)
+            .timeout(timeout);
+        if loopback {
+            // No proxy for the local server; do not allow this client to follow
+            // redirects to internet hosts outside the user's configured proxy.
+            builder = builder.no_proxy().redirect(Policy::none());
+        }
+        let client = builder
             .build()
             .map_err(|e| TrackerError::Connection(e.to_string()))?;
-
-        trace!(
-            "Http tracker client {} is trying to connect to {}",
-            handle,
-            url
-        );
-        client.head(url.clone()).send().await?;
 
         Ok(Self {
             handle,

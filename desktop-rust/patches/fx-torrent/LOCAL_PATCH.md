@@ -32,3 +32,21 @@ The desktop manifest selects this directory with a Cargo path patch.
    16 blocks so initial transfer does not depend on two blocks at each
    one-second tick. Visit each queued block at most once per send pass, so
    a choked peer cannot spin on the same queued requests.
+
+7. Resolve DHT bootstrap hostnames concurrently through the OS resolver, with
+   per-host timeouts; a slow DNS reply must not erase already resolved nodes.
+8. Treat tracker failures as consecutive and recoverable, preserving cumulative
+   diagnostic counters. Re-evaluate failed trackers after a 20-second cooldown
+   on a 10-second timer; successful announces keep their server interval (at
+   least 60 seconds). Publish peers from successful automatic announces and
+   from each completed batch response rather than after all trackers finish.
+   Batch newly added handles and use delayed timer ticks to avoid catch-up bursts.
+9. Keep independent DHT/peer/metadata operations alive while trackers connect.
+   Retry initially unavailable tracker entries after a cooldown and bound the
+   synchronous tracker-peer snapshot wait to 100 ms while retaining callbacks.
+10. HTTP tracker construction is lazy (no speculative HEAD). Exempt only
+    literal loopback from HTTP proxying and disable redirects for that local
+    client. Internet trackers retain the normal proxy and OS routing.
+11. Serialize UDP exchanges, renew the BEP15 session before expiry or on the
+    next request after failure, assign a fresh transaction identifier to each
+    request, and discard late datagrams without extending the response deadline.

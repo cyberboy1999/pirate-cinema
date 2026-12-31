@@ -14,7 +14,10 @@ use std::fmt::Debug;
 use std::net::{IpAddr, SocketAddr};
 use std::ops::Sub;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 use tokio::net::lookup_host;
 use tokio::sync::{Mutex, RwLock};
@@ -24,6 +27,7 @@ use url::Url;
 const URL_CONNECTION_TIMEOUT: Duration = Duration::from_secs(3);
 const DEFAULT_ANNOUNCEMENT_INTERVAL_SECONDS: u64 = 120;
 const DISABLE_TRACKER_AFTER_FAILURES: usize = 6;
+const RETRY_TRACKER_AFTER: Duration = Duration::from_secs(20);
 
 /// The tracker identifier handle
 pub type TrackerHandle = Handle;
@@ -148,7 +152,7 @@ pub struct ScrapeFileMetrics {
 pub enum TrackerState {
     /// Tracker is active and can be used for sending queries
     Active,
-    /// Tracker is bad and disabled for further
+    /// Tracker is temporarily disabled after consecutive failures; retry after cooldown.
     Disabled,
     /// Tracker connection is closed
     Closed,
@@ -212,6 +216,8 @@ impl Tracker {
                     Instant::now().sub(Duration::from_secs(DEFAULT_ANNOUNCEMENT_INTERVAL_SECONDS)),
                 ),
                 state: Mutex::new(TrackerState::Active),
+                consecutive_failures: AtomicUsize::new(0),
+                last_attempt: RwLock::new(None),
                 metrics: Default::default(),
             }),
         })
@@ -253,6 +259,23 @@ impl Tracker {
         self.inner.last_announcement.read().await.clone()
     }
 
+    /// A temporary route loss must not blacklist a tracker forever. Respect
+    /// successful announce intervals, and retry failed/disabled trackers only
+    /// after a cooldown. A closed tracker is never retried.
+    pub(crate) async fn announcement_due(&self, now: Instant) -> bool {
+        if self.state().await == TrackerState::Closed {
+            return false;
+        }
+        if self.inner.consecutive_failures.load(Ordering::Relaxed) != 0 {
+            return self.inner.last_attempt.read().await.is_none_or(|attempt| {
+                now.saturating_duration_since(attempt) >= RETRY_TRACKER_AFTER
+            });
+        }
+        now.saturating_duration_since(self.last_announcement().await)
+            .as_secs()
+            >= self.announcement_interval().await.max(60)
+    }
+
     /// Announces the given torrent state to this tracker.
     ///
     /// # Example
@@ -287,6 +310,7 @@ impl Tracker {
     /// The announcement response from the tracker.
     pub async fn announce(&self, announce: Announcement) -> Result<AnnouncementResponse> {
         trace!("Tracker {} is announcing {:?}", self, announce);
+        *self.inner.last_attempt.write().await = Some(Instant::now());
         match self.inner.connection.announce(announce).await {
             Ok(e) => {
                 {
@@ -322,6 +346,7 @@ impl Tracker {
     /// It returns the scrape metrics result from the tracker for the given info hashes.
     pub async fn scrape(&self, hashes: &[InfoHash]) -> Result<ScrapeResult> {
         trace!("Tracker {} is scraping {:?}", self, hashes);
+        *self.inner.last_attempt.write().await = Some(Instant::now());
         match self.inner.connection.scrape(hashes).await {
             Ok(e) => {
                 self.confirm().await;
@@ -357,20 +382,28 @@ impl Tracker {
 
     /// Confirm the last query made by the tracker.
     async fn confirm(&self) {
-        self.inner.metrics.confirmed.inc()
+        self.inner.metrics.confirmed.inc();
+        self.inner.consecutive_failures.store(0, Ordering::Relaxed);
+        let mut state = self.inner.state.lock().await;
+        if *state != TrackerState::Closed {
+            *state = TrackerState::Active;
+        }
     }
 
-    /// Increase the failure count of the tracker.
+    /// The public error metric remains cumulative; disabling depends on
+    /// consecutive errors, not the number over the entire app lifetime.
     async fn fail(&self) {
         self.inner.metrics.errors.inc();
-
-        {
-            let new_state = TrackerState::calculate(self.inner.metrics.errors.total() as usize);
-            let mut state = self.inner.state.lock().await;
-            if *state != new_state {
-                *state = new_state;
-                debug!("Tracker {} state changed to {:?}", self, new_state);
-            }
+        let failures = self
+            .inner
+            .consecutive_failures
+            .fetch_add(1, Ordering::Relaxed)
+            .saturating_add(1);
+        let new_state = TrackerState::calculate(failures);
+        let mut state = self.inner.state.lock().await;
+        if *state != TrackerState::Closed && *state != new_state {
+            *state = new_state;
+            debug!("Tracker {} state changed to {:?}", self, new_state);
         }
     }
 
@@ -477,6 +510,8 @@ struct InnerTracker {
     last_announcement: RwLock<Instant>,
     /// The state of the tracker.
     state: Mutex<TrackerState>,
+    consecutive_failures: AtomicUsize,
+    last_attempt: RwLock<Option<Instant>>,
     /// The metric stats of this tracker.
     metrics: TrackerMetrics,
 }

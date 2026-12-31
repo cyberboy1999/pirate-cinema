@@ -251,3 +251,9 @@ Audio remains unconfirmed at the physical output. QA received a nonzero signal o
 - Fetch Torznab capabilities once per endpoint/key within a five-minute window; parallelize up to three aliases, retain successful aliases, limit network waits, and keep credential-bearing requests from following redirects. Only loopback endpoints bypass HTTP proxying; all external connections retain system routing/VPN.
 - Start metadata lookup alongside the primary source; skip a redundant Cinemeta/Wikidata retry before TVmaze fallback. Resolve DHT bootstrap names concurrently via the system resolver with bounded per-name waits.
 - Headless Rust and JS checks passed. Full desktop build/test remains pending GUI system dependencies and a real TUN VPN run; no published release or Android changes.
+
+### 31 December 2026 — cloud FX-Torrent reconnect and Linux build
+
+- Rehydrated and verified the previous two-commit patch after the disposable cloud reset; reconstructed tree matched the prior checkpoint.
+- Prevented tracker failures from permanently blacklisting a recovered endpoint. Automatic announces now publish fresh peers; independent discovery continues when a tracker is unavailable. Initial HTTP tracker setup no longer sends speculative HEAD; UDP tracker session renewal and late-response rejection tested.
+- Installed the necessary Debian development packages into a private workspace sysroot (no system/user PC changes); the real Dioxus desktop binary builds on Linux. A desktop window cannot be opened in this cloud because Unix socket creation is forbidden, including in an isolated Xvfb. Actual TUN remains unverified.
