@@ -1,3 +1,4 @@
+/* global dioxus:readonly, resumeAt:readonly */
 // Runs only in the disposable package smoke profile; exercise the same DOM actions as a user.
 const wait = async (label, check, ms = 40000) => {
     const end = performance.now() + ms;
