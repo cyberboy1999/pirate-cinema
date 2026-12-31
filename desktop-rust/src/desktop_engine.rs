@@ -1061,6 +1061,8 @@ mod tests {
                 let activity = activity.clone();
                 let peak = peak.clone();
                 workers.push(std::thread::spawn(move || {
+                    // Accepted sockets may inherit the listener's nonblocking mode on Windows.
+                    stream.set_nonblocking(false).unwrap();
                     stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                     let mut reader = BufReader::new(&stream);
                     let mut request = String::new();
