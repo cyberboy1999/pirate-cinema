@@ -1,7 +1,7 @@
 # Pirate Cinema
 
 <!-- DOWNLOAD_CENTER_START -->
-<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-mobile-34380d4fae0e.svg"><img src="assets/readme/banner-0553f48bb359.svg" alt="Pirate Cinema" width="100%"></picture></p>
+<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-mobile-ab662e39f107.svg"><img src="assets/readme/banner-ce7d832786c6.svg" alt="Pirate Cinema" width="100%"></picture></p>
 
 ## Download / Скачать
 
@@ -9,7 +9,7 @@ Stable builds only · Только стабильные сборки.
 
 Open the latest release and choose the matching file under Assets. / Откройте актуальный релиз и выберите нужный файл в Assets.
 
-[<img src="assets/readme/download/desktop/generated-windows-80c0be1cca91.svg" alt="Latest Windows · x64 · EXE release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/desktop/generated-appimage-b95c1497828e.svg" alt="Latest Linux · x64 · AppImage release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/desktop/generated-flatpak-159083c46f7f.svg" alt="Latest Linux · x64 · Flatpak release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/android/generated-android-08194336b0a3.svg" alt="Latest Android · ARM64 + ARMv7 · APK release" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/latest)
+[<img src="assets/readme/download/desktop/generated-windows-386412ad92f6.svg" alt="Latest Windows · x64 · EXE release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/desktop/generated-appimage-c610cab995b7.svg" alt="Latest Linux · x64 · AppImage release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/desktop/generated-flatpak-64af7b66d810.svg" alt="Latest Linux · x64 · Flatpak release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/android/generated-android-57e0a7f41a25.svg" alt="Latest Android · ARM64 + ARMv7 · APK release" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/latest)
 
 Desktop: [Latest release](https://github.com/cyberboy1999/pirate-cinema/releases/latest) · [All releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema)<br>
 Android: [Latest release](https://github.com/cyberboy1999/pirate-cinema-android/releases/latest) · [All releases](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema-android)

@@ -29,7 +29,7 @@ class DownloadCenterTests(unittest.TestCase):
             self.assertIn(f']({dc.latest(edition)})', block)
             self.assertIn(f'assets/readme/{path}', block)
             self.assertIn(fmt, files[path])
-            self.assertIn('Open release', files[path])
+            self.assertIn('Get latest release', files[path])
             self.assertNotIn('MiB', files[path])
         for edition, repo in dc.REPOS.items():
             self.assertIn(f'https://github.com/{repo}/releases/latest', block)
@@ -58,6 +58,8 @@ class DownloadCenterTests(unittest.TestCase):
             self.assertEqual(node.attrib['viewBox'], viewbox)
             self.assertEqual([x.text for x in node.findall('.//svg:text', ns)], ['Pirate Cinema', 'Your library. Your cinema.'])
             self.assertTrue(node.findall('.//svg:path', ns))
+            self.assertIn('mesh-copper', files[name])
+            self.assertFalse(node.findall('.//svg:circle', ns))
         hero = block.split('## Download /')[0]
         self.assertNotIn('<a ', hero)
         self.assertIn(f'assets/readme/{desktop}', hero)

@@ -4,6 +4,7 @@ import argparse
 import html
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -65,31 +66,35 @@ def icon(platform, x, y, scale=1):
 
 
 def card(asset):
-    body = icon(asset['platform'], 24, 27, .56)
-    body += text(77, 43, asset['platform'], 28, weight=650) + text(77, 69, asset['type'], 18, 'muted')
-    body += text(24, 109, clipped(asset['architecture'], 27), 22, weight=600)
-    body += text(24, 138, asset['format'], 18, 'muted')
-    body += text(24, 182, 'Latest release', 18, 'muted')
-    body += f'<rect x="217" y="155" width="159" height="39" rx="12" fill="url(#button)"/>'
-    body += '<g stroke="#101319" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M238 165v13m-5-5 5 5 5-5m-13 9v4h16v-4"/></g>'
-    body += f'<text x="255" y="181" fill="{THEME["background"]}" font-size="16" font-weight="650">Open release</text>'
-    return svg(400, 210, f"Latest {asset['platform']} {asset['format']} release", body)
+    platform, fmt, arch, kind = (asset[k] for k in ('platform', 'format', 'architecture', 'type'))
+    name = platform if platform != 'Linux' else fmt
+    accent = THEME['accent']
+    body = f'<rect x="24" y="24" width="56" height="56" rx="13" fill="{accent}" opacity=".11"/>' + icon(platform, 35, 34, .5).replace(THEME['text'], accent)
+    body += text(94,49,name,27,weight=650) + text(94,70,'Linux' if platform == 'Linux' else kind,17,'muted')
+    body += text(24,116,arch+'  /  '+fmt,20,'text',500)
+    body += f'<path d="M24 142 H376" stroke="{accent}" stroke-opacity=".20" stroke-width="1"/>'
+    body += text(24,178,'Get latest release',19,'accent',600) + f'<g stroke="{accent}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M354 171h17m-6-6 6 6-6 6"/></g>'
+    return svg(400,200,f'{name} latest release',body)
 
 
 def banner(mobile=False):
-    width, height = (600, 210) if mobile else (1200, 220)
-    logo = (ROOT / 'assets/readme/icons/brand.svg').read_text(encoding='utf-8')
-    paths = re.search(r'<path[^>]+/>', logo).group()
-    position = 'translate(410 31) scale(.31)' if mobile else 'translate(924 20) scale(.42)'
-    accent = THEME['accent']
-    body = f'<defs><radialGradient id="ship-glow" cx="82%" cy="56%" r="37%"><stop stop-color="{accent}" stop-opacity=".13"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/></radialGradient><clipPath id="hero-clip"><rect x="2" y="2" width="{width-4}" height="{height-4}" rx="27"/></clipPath></defs>'
-    body += f'<g clip-path="url(#hero-clip)"><rect width="{width}" height="{height}" fill="url(#ship-glow)"/>'
-    # Subtle waves along the bottom, kept clear of the main typography.
-    body += f'<g transform="scale({width/1200} 1)" fill="none" stroke="{accent}" stroke-width="1.5"><path d="M-30 187 Q100 172 235 190 T510 190 T790 181 T1060 192 T1230 175" opacity=".14"/><path d="M-20 201 Q105 183 250 202 T530 201 T820 191 T1090 203 T1240 191" opacity=".10"/><path d="M-30 215 Q125 200 285 217 T580 213 T870 206 T1160 215 T1240 208" opacity=".06"/></g></g>'
-    body += f'<g transform="{position}" fill="{accent}" opacity=".98" filter="url(#smooth-logo)">{paths}</g>'
-    body += text(36 if mobile else 72, 101 if mobile else 111, 'Pirate Cinema', 48 if mobile else 76, weight=650)
-    body += text(39 if mobile else 77, 139 if mobile else 158, 'Your library. Your cinema.', 23 if mobile else 29, 'muted', 400)
-    return svg(width, height, 'Pirate Cinema', body)
+    width,height=(600,210) if mobile else (1200,220)
+    position='translate(420 37) scale(.28)' if mobile else 'translate(916 24) scale(.37)'
+    accent=THEME['accent']
+    logo=(ROOT/'assets/readme/icons/brand.svg').read_text(encoding='utf-8')
+    logo=re.search(r'<path[^>]+/>',logo).group()
+    body=f'<defs><clipPath id="wave-clip"><rect x="2" y="2" width="{width-4}" height="{height-4}" rx="27"/></clipPath><linearGradient id="mesh-copper" x1="0" x2="1"><stop stop-color="{accent}" stop-opacity=".04"/><stop offset=".18" stop-color="{accent}" stop-opacity=".58"/><stop offset=".55" stop-color="{accent}" stop-opacity=".42"/><stop offset=".80" stop-color="{accent}" stop-opacity=".55"/><stop offset="1" stop-color="{accent}" stop-opacity=".09"/></linearGradient></defs>'
+    body+=f'<g clip-path="url(#wave-clip)"><g transform="scale({width/1200} {height/220})" fill="none" stroke="url(#mesh-copper)" stroke-linecap="round" stroke-linejoin="round">'
+    for i in range(10):
+        t=i/9; y=176+4.0*i; a=10+12*t; b=8+10*(1-t)
+        d=f'M-15 {y+10:.1f} C135 {y-a:.1f} 260 {y-a:.1f} 405 {y+5:.1f} S660 {y+b:.1f} 780 {y-2:.1f} S1010 {y-14+12*t:.1f} 1220 {y+4:.1f}'
+        op=.48+.32*math.sin(math.pi*t)
+        body+=f'<path d="{d}" stroke-width="{1.05 if i in (3,6) else .85}" opacity="{op:.2f}"/>'
+    body+='</g></g>'
+    body+=f'<g transform="{position}" fill="{accent}" filter="url(#smooth-logo)">{logo}</g>'
+    body+=f'<rect x="{32 if mobile else 64}" y="{56 if mobile else 51}" width="{3 if mobile else 4}" height="{82 if mobile else 105}" rx="2" fill="{accent}" opacity=".77"/>'
+    body+=text(52 if mobile else 91,99 if mobile else 110,'Pirate Cinema',46 if mobile else 79,weight=650)+text(55 if mobile else 95,138 if mobile else 153,'Your library. Your cinema.',23 if mobile else 28,'muted',400)
+    return svg(width,height,'Pirate Cinema',body).replace('<feGaussianBlur stdDeviation="1.25"/>','<feGaussianBlur stdDeviation="1.8"/><feComponentTransfer><feFuncA type="table" tableValues="0 .05 .5 .95 1"/></feComponentTransfer>')
 
 
 def make_files():
