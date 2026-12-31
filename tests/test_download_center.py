@@ -25,7 +25,7 @@ class DownloadCenterTests(unittest.TestCase):
         self.assertEqual(len(cards), 4)
         self.assertEqual(block.count('width="260"'), 4)
         for edition, key, platform, architecture, kind, fmt in dc.CARDS:
-            path = f'download/{edition}/generated-{key}.svg'
+            path = next(name for name in cards if name.startswith(f'download/{edition}/generated-{key}-'))
             self.assertIn(f']({dc.latest(edition)})', block)
             self.assertIn(f'assets/readme/{path}', block)
             self.assertIn(fmt, files[path])
@@ -48,6 +48,8 @@ class DownloadCenterTests(unittest.TestCase):
         files, block = dc.make_files()
         for value in files.values():
             ET.fromstring(value)
+            self.assertIn('feGaussianBlur', value)
+            self.assertIn(dc.THEME['accent'], value)
         ns = {'svg': 'http://www.w3.org/2000/svg'}
         desktop = next(name for name in files if name.startswith('banner-') and not name.startswith('banner-mobile-'))
         mobile = next(name for name in files if name.startswith('banner-mobile-'))

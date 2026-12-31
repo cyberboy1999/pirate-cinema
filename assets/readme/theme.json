@@ -1,1 +1,14 @@
-{"background":"#08090c","surface":"#12151b","elevated":"#20242d","text":"#f5f2ea","muted":"#a2a3a8","accent":"#f5c451","font":"Segoe UI, Helvetica, Arial, sans-serif","sources":["desktop-rust/assets/app.css :root","public/pirate-cinema-logo.png (ship silhouette; inherited lettering excluded)"]}
+{
+  "background": "#101319",
+  "surface": "#191d24",
+  "elevated": "#292d35",
+  "text": "#ebe7e0",
+  "muted": "#b7b4b1",
+  "accent": "#d2aa84",
+  "font": "Segoe UI, Helvetica, Arial, sans-serif",
+  "sources": [
+    "desktop-rust/assets/app.css :root",
+    "public/pirate-cinema-logo.png (ship silhouette; inherited lettering excluded)"
+  ],
+  "accent_dark": "#b98e69"
+}

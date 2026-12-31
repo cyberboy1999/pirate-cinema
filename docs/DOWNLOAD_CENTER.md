@@ -7,16 +7,16 @@ Application UI, native code and build jobs are unchanged. Only the two obsolete
 Android-prototype paragraphs outside the block were clarified.
 
 SVG-панели используют графитовую палитру и точный акцент Desktop, а не
-предполагаемый медный оттенок: `#f5c451` (тёплый золотистый).
+предполагаемый медный оттенок: `#d2aa84` (тёплый золотистый).
 
 | Token | Value | Evidence |
 | --- | --- | --- |
-| Background | `#08090c` | `desktop-rust/assets/app.css`, `:root --bg` |
-| Surface | `#12151b` | `--surface` |
-| Elevated surface | `#20242d` | `--surface-active` |
-| Primary text | `#f5f2ea` | `--text` |
-| Secondary text | `#a2a3a8` | `--muted` |
-| Primary accent | `#f5c451` | `--accent` |
+| Background | `#101319` | `desktop-rust/assets/app.css`, `:root --bg` |
+| Surface | `#191d24` | `--surface` |
+| Elevated surface | `#292d35` | `--surface-active` |
+| Primary text | `#ebe7e0` | `--text` |
+| Secondary text | `#b7b4b1` | `--muted` |
+| Primary accent | `#d2aa84` | `--accent` |
 
 The Android application's mint `#62dfa1` remains unchanged. This README follows
 the Desktop visual authority. The ship silhouette is vectorized from the existing
