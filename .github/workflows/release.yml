@@ -126,6 +126,11 @@ jobs:
           & $makensis "/DAPP_SOURCE=$pwd\stage" "/DAPP_OUTPUT=$pwd\Pirate-Cinema-Setup-$version-win-x64.exe" "/DAPP_ICON=$pwd\build\icon.ico" "/DAPP_VERSION=$version" "/DAPP_FFMPEG_SOURCE=$pwd\stage\ffmpeg\FFmpeg-SOURCE.tar.gz" "$pwd\desktop-rust\installer.nsi"
           if ($LASTEXITCODE -ne 0) { throw 'NSIS build failed' }
           python scripts/release_assets.py stamp "Pirate-Cinema-Setup-$version-win-x64.exe"
+      - name: Smoke-test the exact installed Windows package
+        shell: pwsh
+        run: |
+          $version=(Select-String desktop-rust/Cargo.toml -Pattern '^version = "(.+)"$').Matches.Groups[1].Value
+          ./scripts/smoke_windows_package.ps1 -Installer "Pirate-Cinema-Setup-$version-win-x64.exe" -ExpectedVersion $version
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-release
@@ -208,6 +213,20 @@ jobs:
           runtime=$(flatpak --user info --show-commit runtime/org.gnome.Platform/x86_64/51)
           (cd "$RUNNER_TEMP/flatpak" && sha256sum -c SHA256SUMS)
           python3 scripts/release_assets.py stamp "$RUNNER_TEMP/flatpak/Pirate-Cinema-$version-x86_64.flatpak" "$runtime"
+      - name: Smoke-test the exact installed Flatpak bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=io.github.cyberboy1999.PirateCinema
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop-rust/Cargo.toml | head -1)
+          cd "$RUNNER_TEMP/flatpak"
+          sha256sum -c SHA256SUMS
+          flatpak --user install -y --noninteractive --bundle "Pirate-Cinema-$version-x86_64.flatpak"
+          runtime=$(flatpak --user info --show-commit runtime/org.gnome.Platform/x86_64/51)
+          expected=$(python3 -c 'import json; print(json.load(open("provenance.json"))["runtime"])')
+          test "$runtime" = "$expected"
+          flatpak run --user --command=pirate-cinema-gst-check "$app"
+          flatpak run --user --command=pirate-cinema-gst-smoke "$app"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: flatpak-release
@@ -227,7 +246,7 @@ jobs:
           name: linux-release
           path: release-linux
       - name: Install Arch runtime dependencies
-        run: pacman -Syu --noconfirm base-devel rustup nasm cmake clang ffmpeg gtk3 webkit2gtk-4.1 libayatana-appindicator xdotool xorg-server-xvfb dbus
+        run: pacman -Syu --noconfirm base-devel rustup nasm cmake clang ffmpeg gtk3 webkit2gtk-4.1 libayatana-appindicator xdotool xorg-server-xvfb dbus openbox wmctrl python
       - name: Smoke-test the packaged application
         shell: bash
         run: |
@@ -240,12 +259,7 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 124
-          chmod 755 release-linux/Pirate-Cinema-*-x86_64.AppImage
-          set +e
-          XDG_DATA_HOME="$PWD/profile-appimage" dbus-run-session -- xvfb-run -a timeout 20s release-linux/Pirate-Cinema-*-x86_64.AppImage --appimage-extract-and-run
-          status=$?
-          set -e
-          test "$status" -eq 124
+          timeout 110s dbus-run-session -- xvfb-run -a bash scripts/smoke_appimage.sh release-linux/Pirate-Cinema-*-x86_64.AppImage
 
   publish-accepted:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_verified

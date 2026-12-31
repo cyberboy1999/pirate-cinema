@@ -1,0 +1,22 @@
+# Pipeline hardening — 2027-01-01
+
+Follow-up to stable v1.0.3; its tag, assets and main remain untouched. Candidate work lives in `next/pipeline-hardening-20270101`. This is not a new release.
+
+## P0 implemented locally
+
+- Publisher creates or resumes a matching draft, checks exact commit/tag, title, notes, all remote asset sizes/digests, and only then marks Latest. Wrong tags, partial public releases, unexpected assets, failed uploads and mismatched draft metadata fail closed; no force and no clobber. Public BUILD_INFO includes only structured source/run/runtime/tree/job checks and verified artifact evidence, not free-form acceptance notes.
+- Existing Windows job installs the exact signed-by-provenance NSIS artifact only on a fresh GitHub-hosted runner, verifies install path/version, runs synthetic H.264/AAC generation and seek/decode with the installed FFmpeg, starts the actual application with an isolated profile, checks window/history startup and closes normally. It does not claim GUI media playback.
+- Existing Arch job still performs the previous native build/smoke; its packaged AppImage test now verifies provenance, tests host FFmpeg on owned synthetic media, checks the exact AppImage window and SQLite profile, and requests normal shutdown through a disposable X11 window manager.
+- Existing Flatpak job installs the exact built bundle and runs packaged GStreamer verification and HLS smoke in the installed application, confirming the same runtime commit. This does not claim interactive GUI playback.
+- NSIS checks the installed VC++ version against the bundled version before changing application files, skips equal/newer runtime, handles success/reboot-needed exit codes, and aborts on an actual failure. The extracted v1.0.3 VC payload was confirmed as 14.44.35211.0 and matches its pinned SHA-256.
+
+## Verified locally
+
+- 8 publisher tests and 3 acceptance/asset tests pass (all publication calls mocked, no real tag/release created).
+- PowerShell script parses and refuses a local-host run; Git Bash syntax check and CI guard for the AppImage script pass (no WSL).
+- Actionlint 1.7.12 validated the full workflow; NSIS localization preprocessor and compilation of an isolated fixture installer passed. Installed-run behavior still requires the CI/Sandbox check.
+- Exact published v1.0.3 NSIS artifact was extracted, not installed, and its embedded FFmpeg created and decoded a synthetic H.264/AAC file after seek. No user profile was touched.
+
+## Remaining acceptance gates
+
+Full three-platform CI must exercise the new smoke scripts before merging. Do not publish this candidate. Real GUI playback/seek/position preservation and Windows update-profile testing remain to be implemented/verified. TUN and native Wayland remain separate real-device checks. After P0 is proven, P1: version-pinned FFmpeg/Rust/AppImage runtime, cache invalidation and measured cold/warm runs; remove redundant Arch native rebuild only after its replacement is qualified. Download Center is outside the release workflow and needs no regeneration per release.

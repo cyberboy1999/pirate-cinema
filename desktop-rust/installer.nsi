@@ -2,6 +2,8 @@
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
+!include "WordFunc.nsh"
 
 !ifndef APP_SOURCE
   !error "Pass /DAPP_SOURCE=... with the verified application folder"
@@ -63,6 +65,54 @@ LangString DesktopShortcut ${LANG_ENGLISH} "Desktop shortcut"
 LangString StartShortcut ${LANG_RUSSIAN} "Ярлык в меню «Пуск»"
 LangString StartShortcut ${LANG_ENGLISH} "Start menu shortcut"
 
+LangString RuntimeFailure ${LANG_RUSSIAN} "Не удалось установить Microsoft Visual C++ Runtime (код $0). Установка Pirate Cinema остановлена."
+LangString RuntimeFailure ${LANG_ENGLISH} "Microsoft Visual C++ Runtime installation failed (code $0). Pirate Cinema installation was stopped."
+
+Function EnsureVCRuntime
+  ; The embedded Microsoft redistributable is checked before modifying any installed app files.
+  ClearErrors
+  ${GetFileVersion} "$PLUGINSDIR\vc_redist.x64.exe" $1
+  IfErrors runtime_launch_failed
+  ClearErrors
+  ReadRegDWORD $2 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Installed"
+  ${IfNot} ${Errors}
+  ${AndIf} $2 == 1
+    ClearErrors
+    ReadRegStr $3 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Version"
+    ${IfNot} ${Errors}
+    ${AndIf} $3 != ""
+      StrCpy $4 $3 1
+      ${If} $4 == "v"
+        StrCpy $3 $3 "" 1
+      ${EndIf}
+      ${VersionCompare} "$3" "$1" $4
+      ${If} $4 == 0
+      ${OrIf} $4 == 1
+        DetailPrint "Visual C++ runtime $3 already meets bundled version $1."
+        Return
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  StrCpy $0 -1
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\vc_redist.x64.exe" /install /quiet /norestart' $0
+  IfErrors runtime_launch_failed
+  ${If} $0 == 0
+    Return
+  ${ElseIf} $0 == 3010
+  ${OrIf} $0 == 1641
+    SetRebootFlag true
+    Return
+  ${EndIf}
+  Goto runtime_failed
+runtime_launch_failed:
+  StrCpy $0 -1
+runtime_failed:
+  SetErrorLevel 1
+  MessageBox MB_OK|MB_ICONSTOP "$(RuntimeFailure)" /SD IDOK
+  Abort
+FunctionEnd
+
 Function .onInit
   SetRegView 64
   ${IfNot} ${RunningX64}
@@ -89,6 +139,10 @@ FunctionEnd
 
 Section "$(AppComponent)" SEC_APP
   SectionIn RO
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${APP_SOURCE}\vc_redist.x64.exe"
+  Call EnsureVCRuntime
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM pirate-cinema.exe /T /F'
   nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "Pirate Cinema.exe" /T /F'
   Sleep 700
@@ -103,17 +157,11 @@ Section "$(AppComponent)" SEC_APP
   File "${APP_SOURCE}\THIRD_PARTY_NOTICES.md"
   File "${APP_SOURCE}\FX-Torrent-LICENSE"
   File /oname=pirate-cinema.ico "${APP_ICON}"
-  ; The release workflow always stages the official VC++ runtime.
-  ; NSIS has no !ifexist directive, so include it unconditionally.
-  File "${APP_SOURCE}\vc_redist.x64.exe"
   SetOutPath "$INSTDIR\ffmpeg"
   File "${APP_SOURCE}\ffmpeg\ffmpeg.exe"
   !ifdef APP_FFMPEG_SOURCE
     File /oname=FFmpeg-SOURCE.tar.gz "${APP_FFMPEG_SOURCE}"
   !endif
-
-  IfFileExists "$INSTDIR\vc_redist.x64.exe" 0 +2
-    ExecWait '"$INSTDIR\vc_redist.x64.exe" /install /quiet /norestart' $0
 
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall Pirate Cinema.exe"
