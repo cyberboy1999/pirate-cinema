@@ -130,8 +130,6 @@ def normalize_release(repo, release):
                 checksums = url
             continue
         name = str(asset.get("name", ""))
-        if edition == "desktop" and name.lower().endswith(".flatpak"):
-            continue
         info = classify(name, edition)
         if not info or asset.get("state", "uploaded") != "uploaded":
             continue

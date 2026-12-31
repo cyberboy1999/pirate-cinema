@@ -7,15 +7,15 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from release_assets import candidate_tree, receipt, verify
+from release_assets import NAMES, candidate_tree, receipt, verify
 
 ROOT = Path(__file__).resolve().parents[1]
 APPROVAL = ROOT / "packaging/flatpak/release-runtime.json"
 REPO = "cyberboy1999/pirate-cinema"
 WINDOWS_JOBS = {"quality", "windows-ffmpeg", "windows"}
 APPIMAGE_JOBS = {"quality", "linux", "arch-smoke"}
-STABLE_JOBS = WINDOWS_JOBS | APPIMAGE_JOBS
-QA_JOBS = {"quality", "flatpak"}
+FLATPAK_JOBS = {"quality", "flatpak"}
+STABLE_JOBS = WINDOWS_JOBS | APPIMAGE_JOBS | FLATPAK_JOBS
 
 
 def require(condition, message):
@@ -38,29 +38,8 @@ def check_run(data, jobs, run_id, source, required):
     actual = {j["name"]: j["conclusion"] for j in jobs}
     require(all(actual.get(name) == "success" for name in required),
             "Required build or quality job did not pass")
-    allowed_failures = ({"flatpak", "windows"} if required == APPIMAGE_JOBS else
-                        {"flatpak"} if required == STABLE_JOBS else set())
-    require(all(outcome in ("success", "skipped") or name in allowed_failures
-                for name, outcome in actual.items()), "Unexpected failed job")
-
-
-def check_qa(folder, version, approval):
-    name = f"Pirate-Cinema-QA-{version}-x86_64.flatpak"
-    expected = {name, "provenance.json", "SHA256SUMS", "QA-README.md"}
-    require({p.name for p in folder.iterdir()} == expected,
-            "Unexpected Flatpak QA files")
-    require(all(p.is_file() and not p.is_symlink() and p.stat().st_size
-                for p in folder.iterdir()), "Missing or linked Flatpak QA file")
-    artifact = folder / name
-    record = receipt(artifact, approval["qa_source"], approval["qa_runtime"])
-    require(json.loads((folder / "provenance.json").read_text()) == record
-            and record["sha256"] == approval["qa_sha256"], "Flatpak QA receipt mismatch")
-    require((folder / "SHA256SUMS").read_text().split() == [record["sha256"], name],
-            "Flatpak QA checksum list does not match")
-    notes = (folder / "QA-README.md").read_text()
-    require(all(text in notes for text in ("QA", "CVE-2026-125674", "CVE-2026-145196")),
-            "Required experimental runtime warnings are missing")
-    return [folder / v for v in (name, "SHA256SUMS", "provenance.json", "QA-README.md")]
+    require(all(outcome in ("success", "skipped") for outcome in actual.values()),
+            "Unexpected failed job")
 
 
 def release(tag, source, title, notes, files, prerelease=False):
@@ -96,59 +75,44 @@ def main():
     parser.add_argument("--publish", action="store_true", help="Create the validated releases")
     args = parser.parse_args()
     approval = json.loads(APPROVAL.read_text())
-    stable, appimage, qa = approval["windows_source"], approval["appimage_source"], approval["qa_source"]
-    windows_run, appimage_run, qa_run = (str(approval[k]) for k in ("windows_run_id", "appimage_run_id", "qa_run_id"))
-    for value in (stable, appimage, qa):
-        require(bool(re.fullmatch(r"[a-f0-9]{40}", value)), "Invalid source commit")
-        subprocess.run(["git", "merge-base", "--is-ancestor", value, "HEAD"], cwd=ROOT, check=True)
-    for value in (windows_run, appimage_run, qa_run):
-        require(bool(re.fullmatch(r"[0-9]+", value)), "Invalid run ID")
-    for value in (approval["windows_sha256"], approval["appimage_sha256"],
-                  approval["qa_sha256"], approval["qa_runtime"]):
-        require(bool(re.fullmatch(r"[a-f0-9]{64}", value)), "Invalid acceptance checksum")
+    source = approval["source"]
+    run_id = str(approval["run_id"])
+    require(bool(re.fullmatch(r"[a-f0-9]{40}", source or "")), "Invalid source commit")
+    require(bool(re.fullmatch(r"[0-9]+", run_id)), "Invalid run ID")
+    for key in ("windows_sha256", "appimage_sha256", "flatpak_sha256", "commit"):
+        require(bool(re.fullmatch(r"[a-f0-9]{64}", approval[key] or "")),
+                "Invalid acceptance checksum or runtime")
+    subprocess.run(["git", "merge-base", "--is-ancestor", source, "HEAD"], cwd=ROOT, check=True)
+    # The acceptance commit may only record receipts; no source or note changes.
+    tree = candidate_tree(source, APPROVAL)
+    require(candidate_tree("HEAD", APPROVAL) == tree,
+            "Publication source differs from the accepted candidate")
+    data = gh("api", f"repos/{REPO}/actions/runs/{run_id}", json_result=True)
+    jobs = gh("api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100", json_result=True)["jobs"]
+    check_run(data, jobs, run_id, source, STABLE_JOBS)
     version = tomllib.loads((ROOT / "desktop-rust/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-    # Separate retries are allowed only when the production application and
-    # AppImage packaging inputs are unchanged between the accepted source trees.
-    allowed = {".github/workflows/release.yml", "packaging/flatpak/build.sh",
-               "scripts/publish_verified.py", "tests/installer-config.test.mjs",
-               "tests/test_publish_verified.py", "scripts/release_assets.py",
-               "tests/test_release_assets.py"}
-    for older in (appimage, qa):
-        changed = subprocess.check_output(["git", "diff", "--name-only", older, stable], cwd=ROOT, text=True).splitlines()
-        require(set(changed) <= allowed, "Different application or stable packaging sources")
-    for run_id, source, required in ((windows_run, stable, WINDOWS_JOBS),
-                                     (appimage_run, appimage, APPIMAGE_JOBS), (qa_run, qa, QA_JOBS)):
-        data = gh("api", f"repos/{REPO}/actions/runs/{run_id}", json_result=True)
-        jobs = gh("api", f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100", json_result=True)["jobs"]
-        check_run(data, jobs, run_id, source, required)
     notes = ROOT / f"docs/RELEASE_{version}.md"
     notices = ROOT / "THIRD_PARTY_NOTICES.md"
     for file in (notes, notices):
-        require(file.read_bytes() == subprocess.check_output(["git", "show", f"{stable}:{file.relative_to(ROOT)}"], cwd=ROOT),
+        require(file.read_bytes() == subprocess.check_output(["git", "show", f"{source}:{file.relative_to(ROOT).as_posix()}"], cwd=ROOT),
                 "Release notes or notices differ from the accepted stable source")
+    checksums = {"windows-release": "windows_sha256", "linux-release": "appimage_sha256",
+                 "flatpak-release": "flatpak_sha256"}
     with tempfile.TemporaryDirectory(prefix="pirate-cinema-publish-") as temp:
         p = Path(temp)
         incoming = p / "incoming"
         incoming.mkdir()
-        for group, run_id in (("windows-release", windows_run), ("linux-release", appimage_run)):
+        for group, template in NAMES.items():
             gh("run", "download", run_id, "--repo", REPO, "--name", group, "--dir", str(incoming / group))
-        for group, name, key in (("windows-release", f"Pirate-Cinema-Setup-{version}-win-x64.exe", "windows_sha256"),
-                                  ("linux-release", f"Pirate-Cinema-{version}-x86_64.AppImage", "appimage_sha256")):
-            require(receipt(incoming / group / name, stable)["sha256"] == approval[key],
-                    "Stable asset differs from the accepted checksum")
+            require(receipt(incoming / group / template.format(version), source)["sha256"] == approval[checksums[group]],
+                    f"Stable asset differs from the accepted checksum: {group}")
         output = p / "publish"
-        verify(incoming, output, version, stable, approval, candidate_tree(stable, APPROVAL), notices,
-               sources={"windows-release": stable, "linux-release": appimage})
-        qa_dir = p / "qa"
-        gh("run", "download", qa_run, "--repo", REPO, "--name", "flatpak-qa", "--dir", str(qa_dir))
-        qa_files = check_qa(qa_dir, version, approval)
-        stable_files = [output / n for n in (f"Pirate-Cinema-Setup-{version}-win-x64.exe",
-                        f"Pirate-Cinema-{version}-x86_64.AppImage", "SHA256SUMS", "THIRD_PARTY_NOTICES.md")]
-        print("Exact stable and experimental QA artifacts verified.")
+        verify(incoming, output, version, source, approval, tree, notices, include_flatpak=True)
+        stable_files = [output / template.format(version) for template in NAMES.values()]
+        stable_files += [output / "SHA256SUMS", output / "THIRD_PARTY_NOTICES.md"]
+        print("Exact three stable artifacts verified.")
         if args.publish:
-            release(f"v{version}-flatpak-qa", qa, f"Pirate Cinema {version} Flatpak QA (experimental)",
-                    qa_dir / "QA-README.md", qa_files, prerelease=True)
-            release(f"v{version}", stable, f"Pirate Cinema {version}", notes, stable_files)
+            release(f"v{version}", source, f"Pirate Cinema {version}", notes, stable_files)
 
 
 if __name__ == "__main__":

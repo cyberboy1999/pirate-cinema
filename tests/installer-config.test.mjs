@@ -37,7 +37,13 @@ test("release workflow verifies runtimes and publishes only the supported artifa
   assert.match(workflow, /appimagetool-x86_64\.AppImage/);
   assert.match(workflow, /sha256sum -c/);
   assert.match(workflow, /desktop-rust\/packaging\/build-appimage\.sh/);
-  assert.match(workflow, /needs: \[windows, linux, arch-smoke\]/);
+  assert.match(workflow, /name: flatpak-release/);
+  assert.match(workflow, /scripts\/publish_verified\.py --publish/);
+  assert.doesNotMatch(workflow, /gh release create/);
+  assert.doesNotMatch(workflow, /name: flatpak-qa/);
+  const publisher = read("scripts/publish_verified.py");
+  assert.match(publisher, /STABLE_JOBS = WINDOWS_JOBS \| APPIMAGE_JOBS \| FLATPAK_JOBS/);
+  assert.match(publisher, /include_flatpak=True/);
   assert.match(workflow, /xvfb-run/);
   assert.doesNotMatch(workflow, /nsis-web|PKGBUILD|--linux deb rpm/);
 });

@@ -4,14 +4,9 @@
   "windows_evidence": null,
   "appimage_evidence": null,
   "candidate_tree_sha256": null,
-  "windows_source": null,
-  "windows_run_id": null,
+  "source": null,
+  "run_id": null,
   "windows_sha256": null,
-  "appimage_source": null,
-  "appimage_run_id": null,
   "appimage_sha256": null,
-  "qa_source": null,
-  "qa_run_id": null,
-  "qa_runtime": null,
-  "qa_sha256": null
+  "flatpak_sha256": null
 }
