@@ -238,3 +238,9 @@ Audio remains unconfirmed at the physical output. QA received a nonzero signal o
 - Owner accepted live Windows 1.0.2 playback. Forward and backward seek worked with noticeable buffering that the owner considered noncritical. No measured seek latency is available. The owner reported smooth playback and synchronized audio. Keep seek latency as a follow-up.
 
 - Linux stable AppImage from Actions 52738640809 (`1687d0d`) passed physical XWayland playback on CachyOS: owner confirmed audio on AD107 and smooth video; actual backward seek, normal exit and isolated SQLite integrity succeeded. Flatpak QA from separate successful Actions 52739779667 (`8895201`) was built and verified; runtime advisories remain open. Windows-only retry 52742548613 fixes the CI NSIS script path. Release after verifying the exact selected receipts; no unverified artifact promoted.
+
+### Desktop search performance (31 December 2026)
+
+- Separate local branch from d6502e3; Android, application data, FX-Torrent and playback settings untouched. Qwen3-Coder-30B-A3B/OpenCode reviewed the search path in short batches. Its general grouping idea was checked against the source; suggestions to drop intermediate pruning or add supposedly missing validation were rejected because they would change existing behavior or duplicate existing validation.
+- Cached local index title variants are now processed in one streaming DEFLATE/JSON pass, independently retaining the same top 60 and stable order per title. Existing source selection, year/hash filters, validation, size bounds and serial fallback for missing/corrupt caches are preserved. Network providers and initial cache download are unchanged.
+- Windows debug synthetic benchmark (30,000 records, five alternating paired runs per case): two variants 813 -> 443 ms (1.84x), three variants 1288 -> 510 ms (2.53x). Exact grouped result equality checked on every run. Production network and UI end-to-end times were not measured.

@@ -374,7 +374,15 @@ pub fn search_source_titles(
     original_query: &str,
     titles: &[String],
 ) -> Result<Vec<SearchResult>, String> {
-    let root = profile_dir()?;
+    search_source_titles_at(&profile_dir()?, selected_source, original_query, titles)
+}
+
+fn search_source_titles_at(
+    root: &Path,
+    selected_source: &str,
+    original_query: &str,
+    titles: &[String],
+) -> Result<Vec<SearchResult>, String> {
     let path = root.join("settings.json");
     let source = if selected_source.is_empty() {
         crate::settings::search_source(&path)?
@@ -385,22 +393,32 @@ pub fn search_source_titles(
     let mut found = Vec::new();
     let mut errors = Vec::new();
     let mut succeeded = false;
-    for query in titles.iter().take(3) {
-        let response = match source.as_str() {
-            "torrents_csv" => search_torrents_csv(query),
-            "torznab" => search_torznab(
-                &preferences.torznab_url,
-                &preferences.torznab_api_key,
-                query,
-            ),
-            _ => crate::embedded::search(&root, query),
-        };
-        match response {
-            Ok(items) => {
-                succeeded = true;
-                found.extend(items);
+    let cached = if matches!(source.as_str(), "torrents_csv" | "torznab") {
+        None
+    } else {
+        crate::embedded::search_cached_aliases(root, titles)
+    };
+    if let Some(items) = cached {
+        succeeded = true;
+        found = items;
+    } else {
+        for query in titles.iter().take(3) {
+            let response = match source.as_str() {
+                "torrents_csv" => search_torrents_csv(query),
+                "torznab" => search_torznab(
+                    &preferences.torznab_url,
+                    &preferences.torznab_api_key,
+                    query,
+                ),
+                _ => crate::embedded::search(root, query),
+            };
+            match response {
+                Ok(items) => {
+                    succeeded = true;
+                    found.extend(items);
+                }
+                Err(error) => errors.push(error),
             }
-            Err(error) => errors.push(error),
         }
     }
     if !succeeded {
@@ -858,6 +876,37 @@ mod tests {
             ["Title"],
         );
         assert!(super::alternate_search_titles("Original", ["", " "]).is_empty());
+    }
+
+    #[test]
+    fn cached_alias_search_preserves_source_year_and_hash_filters() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let index = dir.path().join("rqbit");
+        std::fs::create_dir(&index).unwrap();
+        let shared = "a".repeat(40);
+        let wrong_year = "b".repeat(40);
+        let other = "c".repeat(40);
+        let rows = serde_json::json!([
+            {"Title":"Alpha QA (2020)", "Hash":shared, "Seed":2},
+            {"Title":"Alpha QA (2021)", "Hash":wrong_year, "Seed":999},
+            {"Title":"Beta QA (2020)", "Hash":shared, "Seed":50},
+            {"Title":"Beta QA (2020)", "Hash":other, "Seed":10}
+        ]);
+        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), Default::default());
+        encoder.write_all(rows.to_string().as_bytes()).unwrap();
+        std::fs::write(index.join("rutor.ls"), encoder.finish().unwrap()).unwrap();
+        let titles = ["Alpha QA".to_string(), "Beta QA".to_string()];
+        let results = super::search_source_titles_at(dir.path(), "", "QA (2020)", &titles).unwrap();
+        assert_eq!(
+            results
+                .iter()
+                .map(|item| item.hash.as_str())
+                .collect::<Vec<_>>(),
+            [shared.as_str(), other.as_str()]
+        );
+        assert_eq!(results[0].title, "Alpha QA (2020)");
+        assert_eq!(results[0].seeders, 2);
     }
 
     #[test]
