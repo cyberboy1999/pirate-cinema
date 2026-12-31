@@ -1,0 +1,19 @@
+From: Freedesktop SDK, adapted to the standalone x86_64 gst-libav tarball
+Source: https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/raw/c5c56bafc5ffd18a979e91622533d0b6bc1b9406/patches/gstreamer/gst-libav-stop-caching-codecs.patch
+
+--- a/ext/libav/gstav.c
++++ b/ext/libav/gstav.c
+@@ -150,6 +150,13 @@ plugin_init (GstPlugin * plugin)
+   /* build global ffmpeg param/property info */
+   gst_ffmpeg_cfg_init ();
+ 
++  gst_plugin_add_dependency_simple (plugin, NULL,
++      "/app/lib/x86_64-linux-gnu/codecs-extra/lib:/usr/lib/x86_64-linux-gnu:/usr/local/lib:/usr/lib/x86_64-linux-gnu/ffmpeg:/usr/lib/x86_64-linux-gnu/codecs-extra/lib",
++      "libavcodec.so.62,"
++      "libavformat.so.62,"
++      "libswscale.so.9",
++      GST_PLUGIN_DEPENDENCY_FLAG_NONE);
++
+   gst_ffmpegaudenc_register (plugin);
+   gst_ffmpegvidenc_register (plugin);
+   gst_ffmpegauddec_register (plugin);

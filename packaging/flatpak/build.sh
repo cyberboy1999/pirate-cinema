@@ -15,8 +15,9 @@ stage="$(mktemp -d "$output/stage.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
 mkdir "$stage/shared-modules"
-git -C "$root" archive "$revision" desktop-rust packaging/flatpak build/icon.png public/favicon.png LICENSE THIRD_PARTY_NOTICES.md > "$stage/source.tar"
+git -C "$root" archive "$revision" desktop-rust packaging/flatpak scripts/check_flatpak_runtime.py scripts/check_flatpak_hls.py build/icon.png public/favicon.png LICENSE THIRD_PARTY_NOTICES.md > "$stage/source.tar"
 git -C "$root" show "$revision:packaging/flatpak/$app.json" > "$stage/$app.json"
+git -C "$root" show "$revision:packaging/flatpak/gst-libav-codecs-cache.patch" > "$stage/gst-libav-codecs-cache.patch"
 git -C "$root" show "$revision:desktop-rust/Cargo.toml" > "$stage/Cargo.toml"
 version="$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["version"])' "$stage/Cargo.toml")"
 
@@ -71,6 +72,11 @@ ln "$archive" "$stage/cargo-vendor.tar"
 builder="${FLATPAK_BUILDER:-flatpak-builder}"
 "$builder" --disable-rofiles-fuse --arch=x86_64 --state-dir="$output/builder-state" --repo="$output/repo" \
   "$stage/build" "$stage/$app.json"
+
+# Check the finished /app against Platform, not just against the build SDK.
+mapfile -t gst_env < <(python3 -c 'import json,sys; print("\n".join(arg for arg in json.load(open(sys.argv[1]))["finish-args"] if arg.startswith("--env=GST_")))' "$stage/$app.json")
+flatpak build --runtime --readonly "${gst_env[@]}" "$stage/build" /app/bin/pirate-cinema-gst-check
+flatpak build --runtime --readonly "${gst_env[@]}" "$stage/build" /app/bin/pirate-cinema-gst-smoke
 
 bundle="Pirate-Cinema-$version-x86_64.flatpak"
 flatpak build-bundle --arch=x86_64 "$output/repo" "$output/$bundle" "$app" master

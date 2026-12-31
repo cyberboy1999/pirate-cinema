@@ -1,7 +1,7 @@
 {
   "id": "io.github.cyberboy1999.PirateCinema",
   "runtime": "org.gnome.Platform",
-  "runtime-version": "50",
+  "runtime-version": "51",
   "sdk": "org.gnome.Sdk",
   "sdk-extensions": [
     "org.freedesktop.Sdk.Extension.rust-stable"
@@ -14,7 +14,10 @@
     "--socket=fallback-x11",
     "--socket=pulseaudio",
     "--device=dri",
-    "--env=PIRATE_CINEMA_FFMPEG=/usr/bin/ffmpeg"
+    "--env=PIRATE_CINEMA_FFMPEG=/usr/bin/ffmpeg",
+    "--env=GST_PLUGIN_SYSTEM_PATH_1_0=/app/lib/gstreamer-1.0",
+    "--env=GST_PLUGIN_PATH_1_0=/app/lib/gstreamer-1.0",
+    "--env=GST_PLUGIN_SCANNER_1_0=/app/libexec/gstreamer-1.0/gst-plugin-scanner"
   ],
   "cleanup": [
     "/include",
@@ -24,6 +27,143 @@
     "*.la"
   ],
   "modules": [
+    {
+      "name": "gstreamer",
+      "buildsystem": "meson",
+      "config-opts": [
+        "--libdir=lib",
+        "--buildtype=release",
+        "--wrap-mode=nofallback",
+        "-Dtests=disabled",
+        "-Ddoc=disabled",
+        "-Dexamples=disabled",
+        "-Dintrospection=disabled"
+      ],
+      "post-install": [
+        "install -Dm644 COPYING /app/share/licenses/gstreamer/COPYING"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://gstreamer.freedesktop.org/src/gstreamer/gstreamer-1.28.10.tar.xz",
+          "sha256": "041320e1889a998af84084546dbc4028d977727c4b9e247e67b6716dc0e597f8"
+        }
+      ]
+    },
+    {
+      "name": "gst-plugins-base",
+      "buildsystem": "meson",
+      "config-opts": [
+        "--libdir=lib",
+        "--buildtype=release",
+        "--wrap-mode=nofallback",
+        "-Dtests=disabled",
+        "-Ddoc=disabled",
+        "-Dexamples=disabled",
+        "-Dintrospection=disabled"
+      ],
+      "post-install": [
+        "install -Dm644 COPYING /app/share/licenses/gst-plugins-base/COPYING"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://gstreamer.freedesktop.org/src/gst-plugins-base/gst-plugins-base-1.28.10.tar.xz",
+          "sha256": "b8794b37bf24ab961444a32e4584d80718ef46f6172b5894a1cff472703520ab"
+        }
+      ]
+    },
+    {
+      "name": "gst-plugins-good",
+      "buildsystem": "meson",
+      "config-opts": [
+        "--libdir=lib",
+        "--buildtype=release",
+        "--wrap-mode=nofallback",
+        "-Dtests=disabled",
+        "-Ddoc=disabled",
+        "-Dexamples=disabled"
+      ],
+      "post-install": [
+        "install -Dm644 COPYING /app/share/licenses/gst-plugins-good/COPYING"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-1.28.10.tar.xz",
+          "sha256": "1d5b4eadb355abebc73007431040802697331f50800b301369dcdbe1435ecd80"
+        }
+      ]
+    },
+    {
+      "name": "gst-plugins-bad",
+      "buildsystem": "meson",
+      "config-opts": [
+        "--libdir=lib",
+        "--buildtype=release",
+        "--wrap-mode=nofallback",
+        "-Dtests=disabled",
+        "-Ddoc=disabled",
+        "-Dexamples=disabled",
+        "-Dintrospection=disabled"
+      ],
+      "post-install": [
+        "install -Dm644 COPYING /app/share/licenses/gst-plugins-bad/COPYING"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-1.28.10.tar.xz",
+          "sha256": "d1f977b31a955f2e4056bf76e4140aedb6514dd4ac6cf827677053b6778b37ae"
+        }
+      ]
+    },
+    {
+      "name": "gst-plugins-ugly",
+      "buildsystem": "meson",
+      "config-opts": [
+        "--libdir=lib",
+        "--buildtype=release",
+        "--wrap-mode=nofallback",
+        "-Dtests=disabled",
+        "-Ddoc=disabled"
+      ],
+      "post-install": [
+        "install -Dm644 COPYING /app/share/licenses/gst-plugins-ugly/COPYING"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://gstreamer.freedesktop.org/src/gst-plugins-ugly/gst-plugins-ugly-1.28.10.tar.xz",
+          "sha256": "4805392d6f87d745642ffab4ff65cfbb8fb2b99f973400e3ecea4efb3642f3b0"
+        }
+      ]
+    },
+    {
+      "name": "gst-libav",
+      "buildsystem": "meson",
+      "config-opts": [
+        "--libdir=lib",
+        "--buildtype=release",
+        "--wrap-mode=nofallback",
+        "-Dtests=disabled",
+        "-Ddoc=disabled"
+      ],
+      "post-install": [
+        "install -Dm644 COPYING /app/share/licenses/gst-libav/COPYING"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-1.28.10.tar.xz",
+          "sha256": "0a1988dff6fee52a238544187c58a843091d054b2c93bcb559cb505153930153"
+        },
+        {
+          "type": "patch",
+          "path": "gst-libav-codecs-cache.patch"
+        }
+      ]
+    },
     "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json",
     {
       "name": "libxdo",
@@ -62,7 +202,9 @@
         "install -Dm644 build/icon.png /app/share/icons/hicolor/512x512/apps/io.github.cyberboy1999.PirateCinema.png",
         "install -Dm644 LICENSE THIRD_PARTY_NOTICES.md -t /app/share/doc/pirate-cinema",
         "install -Dm644 desktop-rust/patches/fx-torrent/LICENSE /app/share/doc/pirate-cinema/FX-Torrent-LICENSE",
-        "python3 packaging/flatpak/install-cargo-licenses.py desktop-rust/vendor /app/share/licenses/cargo"
+        "python3 packaging/flatpak/install-cargo-licenses.py desktop-rust/vendor /app/share/licenses/cargo",
+        "install -Dm755 scripts/check_flatpak_runtime.py /app/bin/pirate-cinema-gst-check",
+        "install -Dm755 scripts/check_flatpak_hls.py /app/bin/pirate-cinema-gst-smoke"
       ],
       "sources": [
         {

@@ -23,10 +23,16 @@ component remains governed by its own license.
 - NVENC headers: https://github.com/FFmpeg/nv-codec-headers/commit/ced4f8eba3ba5dd431932cba17928f0dffdaeb2b
 
 The AppImage uses the distribution-provided FFmpeg. The Flatpak invokes FFmpeg
-and ffprobe from the GNOME 50 runtime. See `/usr/manifest.json` and
+and ffprobe from the GNOME 51 runtime for the new QA candidate. See `/usr/manifest.json` and
 `/usr/share/licenses` in that runtime for its exact sources and license files.
 
 ## Flatpak dependencies
+
+- GStreamer 1.28.10, including core, plugins-base, plugins-good, plugins-bad,
+  plugins-ugly and gst-libav (LGPL family, individual plugin licenses apply).
+  The Flatpak recipe pins the upstream source archives and SHA-256 hashes,
+  preserves the Freedesktop SDK libav registry patch, and installs COPYING
+  files under `/app/share/licenses`. Sources: https://gstreamer.freedesktop.org/src/.
 
 - xdotool's libxdo (v3.20211022.1, BSD-3-Clause). The manifest pins the
   source archive and installs its COPYRIGHT notice.

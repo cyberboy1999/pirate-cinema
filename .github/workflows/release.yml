@@ -48,6 +48,7 @@ jobs:
       - run: pnpm test
       - run: pnpm run lint
       - run: python3 -m unittest discover -s tests -p test_release_assets.py
+      - run: python3 -m unittest discover -s tests -p test_flatpak_runtime.py
       - run: python3 -m unittest discover -s tests -p test_publish_verified.py
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
 
@@ -199,14 +200,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder desktop-file-utils appstream
           flatpak --user remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak --user install -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08
+          flatpak --user install -y --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Validate metadata and build Flatpak
         run: |
           desktop-file-validate packaging/flatpak/*.desktop
           appstreamcli validate --no-net packaging/flatpak/*.metainfo.xml
           packaging/flatpak/build.sh "$RUNNER_TEMP/flatpak"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop-rust/Cargo.toml | head -1)
-          runtime=$(flatpak --user info --show-commit runtime/org.gnome.Platform/x86_64/50)
+          runtime=$(flatpak --user info --show-commit runtime/org.gnome.Platform/x86_64/51)
           mv "$RUNNER_TEMP/flatpak/Pirate-Cinema-$version-x86_64.flatpak" "$RUNNER_TEMP/flatpak/Pirate-Cinema-QA-$version-x86_64.flatpak"
           python3 scripts/release_assets.py stamp "$RUNNER_TEMP/flatpak/Pirate-Cinema-QA-$version-x86_64.flatpak" "$runtime"
           cp packaging/flatpak/README.md "$RUNNER_TEMP/flatpak/QA-README.md"
