@@ -1,7 +1,7 @@
 # Pirate Cinema
 
 <!-- DOWNLOAD_CENTER_START -->
-<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg"><img src="assets/readme/banner.svg" alt="Pirate Cinema" width="100%"></picture></p>
+<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-mobile-24b75eefae5b.svg"><img src="assets/readme/banner-a0a3a6fb4f9c.svg" alt="Pirate Cinema" width="100%"></picture></p>
 
 ## Download / Скачать
 

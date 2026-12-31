@@ -49,15 +49,17 @@ class DownloadCenterTests(unittest.TestCase):
         for value in files.values():
             ET.fromstring(value)
         ns = {'svg': 'http://www.w3.org/2000/svg'}
-        for name, viewbox in [('banner.svg', '0 0 1200 220'), ('banner-mobile.svg', '0 0 600 210')]:
+        desktop = next(name for name in files if name.startswith('banner-') and not name.startswith('banner-mobile-'))
+        mobile = next(name for name in files if name.startswith('banner-mobile-'))
+        for name, viewbox in [(desktop, '0 0 1200 220'), (mobile, '0 0 600 210')]:
             node = ET.fromstring(files[name])
             self.assertEqual(node.attrib['viewBox'], viewbox)
             self.assertEqual([x.text for x in node.findall('.//svg:text', ns)], ['Pirate Cinema', 'Your library. Your cinema.'])
             self.assertTrue(node.findall('.//svg:path', ns))
         hero = block.split('## Download /')[0]
         self.assertNotIn('<a ', hero)
-        self.assertIn('assets/readme/banner.svg', hero)
-        self.assertIn('assets/readme/banner-mobile.svg', hero)
+        self.assertIn(f'assets/readme/{desktop}', hero)
+        self.assertIn(f'assets/readme/{mobile}', hero)
         self.assertEqual(sum(name.startswith('banner') for name in files), 2)
 
     def test_download_workflow_manual_only_and_no_release_dependency(self):

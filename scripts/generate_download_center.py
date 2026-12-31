@@ -2,6 +2,7 @@
 """Deterministic README artwork with permanent latest-release links. Python stdlib only."""
 import argparse
 import html
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -89,8 +90,11 @@ def banner(mobile=False):
 
 
 def make_files():
-    files = {'banner.svg': banner(), 'banner-mobile.svg': banner(True)}
-    hero = '<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-mobile.svg"><img src="assets/readme/banner.svg" alt="Pirate Cinema" width="100%"></picture></p>'
+    desktop, mobile = banner(), banner(True)
+    desktop_name = f'banner-{hashlib.sha256(desktop.encode()).hexdigest()[:12]}.svg'
+    mobile_name = f'banner-mobile-{hashlib.sha256(mobile.encode()).hexdigest()[:12]}.svg'
+    files = {desktop_name: desktop, mobile_name: mobile}
+    hero = f'<p align="center"><picture><source media="(max-width: 600px)" srcset="assets/readme/{mobile_name}"><img src="assets/readme/{desktop_name}" alt="Pirate Cinema" width="100%"></picture></p>'
     links, details = [], []
     for edition, key, platform, architecture, kind, fmt in CARDS:
         path = f'download/{edition}/generated-{key}.svg'
@@ -155,6 +159,9 @@ def main():
         updated = update_readme(readme.read_text(encoding='utf-8'), block)
         for path, content in files.items():
             write_changed(base / path, content)
+        for path in base.glob('banner-*.svg'):
+            if re.fullmatch(r'banner-(?:mobile-)?[0-9a-f]{12}\.svg', path.name) and path.name not in files:
+                path.unlink()
         for edition in REPOS:
             for path in (base / 'download' / edition).glob('generated-*.svg'):
                 if path.relative_to(base).as_posix() not in files:
