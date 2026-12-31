@@ -49,6 +49,7 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_flatpak_runtime.py
       - run: python3 -m unittest discover -s tests -p test_publish_verified.py
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
+      - run: python3 -m unittest discover -s tests -p test_smoke_owned_fixture.py
 
   windows-ffmpeg:
     if: github.event_name != 'workflow_dispatch' || (!inputs.flatpak_only && !inputs.publish_verified)
@@ -246,7 +247,7 @@ jobs:
           name: linux-release
           path: release-linux
       - name: Install Arch runtime dependencies
-        run: pacman -Syu --noconfirm base-devel rustup nasm cmake clang ffmpeg gtk3 webkit2gtk-4.1 libayatana-appindicator xdotool xorg-server-xvfb dbus openbox wmctrl python
+        run: pacman -Syu --noconfirm base-devel rustup nasm cmake clang ffmpeg gtk3 webkit2gtk-4.1 gst-libav gst-plugins-good gst-plugins-bad gst-plugins-ugly libayatana-appindicator xdotool xorg-server-xvfb dbus openbox wmctrl python
       - name: Smoke-test the packaged application
         shell: bash
         run: |
@@ -259,7 +260,7 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 124
-          timeout 110s dbus-run-session -- xvfb-run -a bash scripts/smoke_appimage.sh release-linux/Pirate-Cinema-*-x86_64.AppImage
+          timeout 390s dbus-run-session -- xvfb-run -a bash scripts/smoke_appimage.sh release-linux/Pirate-Cinema-*-x86_64.AppImage
 
   publish-accepted:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_verified

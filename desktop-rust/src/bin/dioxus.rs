@@ -2327,6 +2327,59 @@ fn smoke_trace(event: &str) {
     }
 }
 
+async fn smoke_owned_playback() {
+    // The test script is fixed, never loaded from a user-controlled file or enabled in normal runs.
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+        || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+        || std::env::var_os("PIRATE_CINEMA_DATA_DIR").is_none()
+    {
+        return;
+    }
+    let Ok(mode) = std::env::var("PIRATE_CINEMA_SMOKE_PLAYBACK") else {
+        return;
+    };
+    let resume_at = match mode.as_str() {
+        "initial" => 0,
+        "resume" => match std::env::var("PIRATE_CINEMA_SMOKE_RESUME")
+            .ok()
+            .and_then(|value| value.parse::<u32>().ok())
+        {
+            Some(value @ 4..=12) => value,
+            _ => {
+                smoke_trace("playback_failed");
+                return;
+            }
+        },
+        _ => return,
+    };
+    let script = format!(
+        "const resumeAt = {resume_at};
+{}",
+        include_str!("smoke_owned_playback.js")
+    );
+    let mut eval = document::eval(&script);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(140);
+    loop {
+        match tokio::time::timeout_at(deadline, eval.recv::<String>()).await {
+            Ok(Ok(event)) => match event.as_str() {
+                "library_clicked" | "fixture_opened" | "play_clicked" | "playback_started"
+                | "backward_seeked" | "playback_resumed" | "resume_verified" => {
+                    smoke_trace(&event);
+                }
+                "playback_paused" | "playback_failed" => {
+                    smoke_trace(&event);
+                    return;
+                }
+                _ => {}
+            },
+            _ => {
+                smoke_trace("playback_failed");
+                return;
+            }
+        }
+    }
+}
+
 async fn smoke_ready() {
     if std::env::var_os("PIRATE_CINEMA_SMOKE_TRACE").is_none() {
         return;
@@ -2342,6 +2395,7 @@ async fn smoke_ready() {
             Ok(Ok(true))
         ) {
             smoke_trace("ui_ready");
+            smoke_owned_playback().await;
             return;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
