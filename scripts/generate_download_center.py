@@ -77,8 +77,14 @@ def banner(mobile=False):
     logo = (ROOT / 'assets/readme/icons/brand.svg').read_text(encoding='utf-8')
     paths = re.search(r'<path[^>]+/>', logo).group()
     position = 'translate(410 31) scale(.31)' if mobile else 'translate(924 20) scale(.42)'
-    body = f'<g transform="{position}" fill="{THEME["accent"]}" opacity=".95">{paths}</g>'
-    body += text(36 if mobile else 72, 122 if mobile else 140, 'Pirate Cinema', 48 if mobile else 82, weight=650)
+    accent = THEME['accent']
+    body = f'<defs><radialGradient id="ship-glow" cx="82%" cy="56%" r="37%"><stop stop-color="{accent}" stop-opacity=".19"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/></radialGradient><clipPath id="hero-clip"><rect x="2" y="2" width="{width-4}" height="{height-4}" rx="27"/></clipPath></defs>'
+    body += f'<g clip-path="url(#hero-clip)"><rect width="{width}" height="{height}" fill="url(#ship-glow)"/>'
+    # Subtle waves along the bottom, kept clear of the main typography.
+    body += f'<g transform="scale({width/1200} 1)" fill="none" stroke="{accent}" stroke-width="1.5"><path d="M-30 187 Q100 172 235 190 T510 190 T790 181 T1060 192 T1230 175" opacity=".14"/><path d="M-20 201 Q105 183 250 202 T530 201 T820 191 T1090 203 T1240 191" opacity=".10"/><path d="M-30 215 Q125 200 285 217 T580 213 T870 206 T1160 215 T1240 208" opacity=".06"/></g></g>'
+    body += f'<g transform="{position}" fill="{accent}" opacity=".98">{paths}</g>'
+    body += text(36 if mobile else 72, 101 if mobile else 111, 'Pirate Cinema', 48 if mobile else 76, weight=650)
+    body += text(39 if mobile else 77, 139 if mobile else 158, 'Your library. Your cinema.', 23 if mobile else 29, 'muted', 400)
     return svg(width, height, 'Pirate Cinema', body)
 
 

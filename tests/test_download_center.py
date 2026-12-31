@@ -52,7 +52,7 @@ class DownloadCenterTests(unittest.TestCase):
         for name, viewbox in [('banner.svg', '0 0 1200 220'), ('banner-mobile.svg', '0 0 600 210')]:
             node = ET.fromstring(files[name])
             self.assertEqual(node.attrib['viewBox'], viewbox)
-            self.assertEqual([x.text for x in node.findall('.//svg:text', ns)], ['Pirate Cinema'])
+            self.assertEqual([x.text for x in node.findall('.//svg:text', ns)], ['Pirate Cinema', 'Your library. Your cinema.'])
             self.assertTrue(node.findall('.//svg:path', ns))
         hero = block.split('## Download /')[0]
         self.assertNotIn('<a ', hero)
