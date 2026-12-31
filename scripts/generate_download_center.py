@@ -1,146 +1,27 @@
 #!/usr/bin/env python3
-"""Deterministic README artwork from public release metadata. Python stdlib only."""
+"""Deterministic README artwork with permanent latest-release links. Python stdlib only."""
 import argparse
-import concurrent.futures
-import hashlib
 import html
-import http.client
 import json
 import os
 from pathlib import Path
 import re
-import sys
 import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOS = {"desktop": "cyberboy1999/pirate-cinema", "android": "cyberboy1999/pirate-cinema-android"}
 START, END = "<!-- DOWNLOAD_CENTER_START -->", "<!-- DOWNLOAD_CENTER_END -->"
-NIGHTLY = re.compile(r"nightly|snapshot|(?:^|[-_ ])(?:alpha|beta|rc|dev|qa)(?:\d|[-_. ]|$)", re.I)
-FORMATS = (".tar.gz", ".tar.xz", ".appimage", ".flatpak", ".exe", ".msi", ".zip", ".deb", ".rpm", ".apk", ".apks", ".xapk")
 THEME = {}
+CARDS = (
+    ('desktop', 'windows', 'Windows', 'x64', 'Installer', 'EXE'),
+    ('desktop', 'appimage', 'Linux', 'x64', 'Portable', 'AppImage'),
+    ('desktop', 'flatpak', 'Linux', 'x64', 'Package', 'Flatpak'),
+    ('android', 'android', 'Android', 'ARM64 + ARMv7', 'Application', 'APK'),
+)
 
 
-def api(path):
-    # Never follow an API-supplied host or forward credentials outside api.github.com.
-    if not path.startswith("/") or path.startswith("//"):
-        raise ValueError("Invalid API path")
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "PirateCinema-DownloadCenter", "X-GitHub-Api-Version": "2022-11-28"}
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request("https://api.github.com" + path, headers=headers)
-    with urllib.request.urlopen(request, timeout=25) as response:
-        return json.load(response)
-
-
-def stable(release):
-    return not release.get("draft") and not release.get("prerelease") and not NIGHTLY.search(str(release.get("tag_name", "")) + " " + str(release.get("name", "")))
-
-
-def fetch_release(repo):
-    try:
-        release = api(f"/repos/{repo}/releases/latest")
-    except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
-        error.close()
-        release = None
-    if release is not None and not stable(release):
-        release = None
-        page = 1
-        while True:
-            batch = api(f"/repos/{repo}/releases?per_page=100&page={page}")
-            candidates = [r for r in batch if stable(r)]
-            if candidates:
-                release = candidates[0]
-                break
-            if len(batch) < 100:
-                break
-            page += 1
-    if release is None:
-        return {"release": None}
-    assets, page = [], 1
-    while True:
-        batch = api(f"/repos/{repo}/releases/{int(release['id'])}/assets?per_page=100&page={page}")
-        assets.extend(batch)
-        if len(batch) < 100:
-            break
-        page += 1
-    return normalize_release(repo, dict(release, assets=assets))
-
-
-def safe_url(url, repo, download=False):
-    parsed = urllib.parse.urlsplit(str(url))
-    prefix = f"/{repo}/releases/" + ("download/" if download else "tag/")
-    return parsed.scheme == "https" and parsed.netloc == "github.com" and parsed.path.startswith(prefix) and not parsed.query and not parsed.fragment and not re.search(r"[\x00-\x20]", str(url))
-
-
-def classify(name, edition):
-    lower = name.lower()
-    if re.search(r"debug|symbols|\.pdb|checksum|sha\d|signature|\.sig|\.asc|source|sbom|vc[_-]?redist|ffmpeg|(?:^|[-_])(?:qa|tests?|runtime|dependencies)(?:[-_.]|$)", lower):
-        return None
-    fmt = next((f for f in FORMATS if lower.endswith(f)), None)
-    if not fmt:
-        return None
-    if edition == "android":
-        if fmt not in (".apk", ".apks", ".xapk"):
-            return None
-        platform = "Android"
-    elif fmt in (".exe", ".msi") or re.search(r"(?:^|[-_])win(?:dows)?(?:[-_.]|\d)", lower):
-        platform = "Windows"
-    elif fmt in (".appimage", ".flatpak", ".deb", ".rpm") or "linux" in lower:
-        platform = "Linux"
-    else:
-        return None
-    architectures = []
-    for label, pattern in [("ARM64", r"aarch64|arm64"), ("ARMv7", r"arm32|armv7|armeabi-v7a|armhf"), ("x64", r"x86_64|amd64|(?:^|[-_])x64(?:[-_.]|$)"), ("x86", r"i[3-6]86|(?:^|[-_])x86(?:[-.]|$)")]:
-        if re.search(pattern, lower):
-            architectures.append(label)
-    if "universal" in lower:
-        architectures = ["Universal"]
-    kind = "Package"
-    if "web-setup" in lower:
-        kind = "Web installer"
-    elif fmt in (".exe", ".msi"):
-        kind = "Installer"
-    elif fmt == ".appimage":
-        kind = "Portable"
-    elif fmt in (".zip", ".tar.gz", ".tar.xz"):
-        kind = "Portable" if "portable" in lower else "Archive"
-    elif fmt in (".apk", ".apks", ".xapk"):
-        kind = "Universal" if "universal" in lower else "Application"
-    return {"platform": platform, "architecture": " + ".join(architectures) or "Not specified", "type": kind, "format": fmt[1:].upper()}
-
-
-def normalize_release(repo, release):
-    if not stable(release):
-        return {"release": None}
-    if not safe_url(release.get("html_url"), repo):
-        raise ValueError("Untrusted release URL")
-    edition = next(k for k, v in REPOS.items() if v == repo)
-    assets, seen = [], set()
-    checksums = None
-    for asset in release.get("assets", []):
-        if asset.get("name") == "SHA256SUMS" and asset.get("state", "uploaded") == "uploaded":
-            url = asset.get("browser_download_url")
-            if safe_url(url, repo, True):
-                checksums = url
-            continue
-        name = str(asset.get("name", ""))
-        info = classify(name, edition)
-        if not info or asset.get("state", "uploaded") != "uploaded":
-            continue
-        if not safe_url(asset.get("browser_download_url"), repo, True):
-            raise ValueError("Untrusted asset URL")
-        if asset["browser_download_url"] in seen:
-            continue
-        seen.add(asset["browser_download_url"])
-        assets.append(dict(info, name=str(asset["name"]), url=asset["browser_download_url"], size=max(0, int(asset["size"])), downloads=max(0, int(asset.get("download_count", 0)))))
-    order = {"Windows": 0, "Linux": 1, "Android": 2}
-    return {"release": {"name": str(release.get("name") or release["tag_name"]), "tag": str(release["tag_name"]), "date": str(release.get("published_at", ""))[:10], "url": release["html_url"], "checksums": checksums, "assets": sorted(assets, key=lambda a: (order[a["platform"]], a["name"]))}}
+def latest(edition):
+    return f'https://github.com/{REPOS[edition]}/releases/latest'
 
 
 def escaped(value):
@@ -179,23 +60,19 @@ def icon(platform, x, y, scale=1):
     return f'<g transform="translate({x} {y}) scale({scale})" fill="{THEME["text"]}">{path}</g>'
 
 
-def size_label(value):
-    return f"{value / 1048576:.1f} MiB" if value < 1073741824 else f"{value / 1073741824:.2f} GiB"
-
-
-def card(asset, release):
+def card(asset):
     body = icon(asset['platform'], 24, 27, .56)
     body += text(77, 43, asset['platform'], 28, weight=650) + text(77, 69, asset['type'], 18, 'muted')
     body += text(24, 109, clipped(asset['architecture'], 27), 22, weight=600)
-    body += text(24, 138, f"{asset['format']}  ·  {size_label(asset['size'])}", 18, 'muted')
-    body += text(24, 182, clipped(release['tag'], 18), 18, 'muted')
+    body += text(24, 138, asset['format'], 18, 'muted')
+    body += text(24, 182, 'Latest release', 18, 'muted')
     body += f'<rect x="217" y="155" width="159" height="39" rx="12" fill="{THEME["accent"]}"/>'
     body += '<g stroke="#08090c" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M238 165v13m-5-5 5 5 5-5m-13 9v4h16v-4"/></g>'
-    body += f'<text x="256" y="181" fill="{THEME["background"]}" font-size="18" font-weight="650">Download</text>'
-    return svg(400, 210, f"Download {asset['name']}", body)
+    body += f'<text x="246" y="181" fill="{THEME["background"]}" font-size="16" font-weight="650">Open release</text>'
+    return svg(400, 210, f"Latest {asset['platform']} {asset['format']} release", body)
 
 
-def banner(data, mobile=False):
+def banner(mobile=False):
     width, height = (600, 300) if mobile else (1200, 300)
     logo = (ROOT / 'assets/readme/icons/brand.svg').read_text(encoding='utf-8')
     paths = re.search(r'<path[^>]+/>', logo).group()
@@ -205,8 +82,7 @@ def banner(data, mobile=False):
     body += text(40, 171, 'Local-first streaming. Built with Rust.', 18 if mobile else 22, 'muted')
     body += text(40, 224 if mobile else 216, 'Windows  ·  Linux  ·  Android', 17, 'muted')
     for i, edition in enumerate(REPOS):
-        release = data.get(edition, {}).get('release')
-        label = f"{edition.title()} {release['tag'] if release else 'Releases'}"
+        label = f'{edition.title()} Latest'
         x = (24 if mobile else 40) if i == 0 else (244 if mobile else 480)
         body += text(x, 275, clipped(label, 20), 21 if mobile else 24, 'accent', 600)
     return svg(width, height, 'Pirate Cinema — Desktop and Android', body)
@@ -218,47 +94,33 @@ def banner_slice(image, offset, width, total):
                          f'width="{width}" height="300" viewBox="{offset} 0 {width} 300"', 1)
 
 
-def md_text(value):
-    return re.sub(r'([\\`*_{}\[\]<>|])', r'\\\1', str(value)).replace('\n', ' ').replace('\r', ' ')
-
-
-def make_files(data):
-    files = {'banner.svg': banner(data), 'banner-mobile.svg': banner(data, True)}
+def make_files():
+    files = {'banner.svg': banner(), 'banner-mobile.svg': banner(True)}
     pieces = []
     for name, percent, offset in [('desktop', 38, 0), ('android', 30, 38), ('art', 32, 68)]:
         for mobile, total in [(False, 1200), (True, 600)]:
             suffix = '-mobile' if mobile else ''
             files[f'banner-{name}{suffix}.svg'] = banner_slice(files[f'banner{suffix}.svg'], total*offset//100, total*percent//100, total)
-        release = data.get(name, {}).get('release')
-        alt = f"Pirate Cinema — {name.title()} {release['tag'] if release else 'Releases'}" if name in REPOS else 'Pirate Cinema ship mark'
+        alt = f"Pirate Cinema — {name.title()} latest release" if name in REPOS else 'Pirate Cinema ship mark'
         piece = f'<picture><source media="(max-width: 600px)" srcset="assets/readme/banner-{name}-mobile.svg"><img src="assets/readme/banner-{name}.svg" alt="{escaped(alt)}" width="{percent}%"></picture>'
         if name in REPOS:
-            target = release['url'] if release else f'https://github.com/{REPOS[name]}/releases'
-            piece = f'<a href="{escaped(target)}">{piece}</a>'
+            piece = f'<a href="{latest(name)}">{piece}</a>'
         pieces.append(piece)
-    block = [START, '<p align="center">' + ''.join(pieces) + '</p>', '']
     links, details = [], []
+    for edition, key, platform, architecture, kind, fmt in CARDS:
+        path = f'download/{edition}/generated-{key}.svg'
+        files[path] = card(dict(platform=platform, architecture=architecture, type=kind, format=fmt))
+        alt = f'Latest {platform} · {architecture} · {fmt} release'
+        links.append(f'[<img src="assets/readme/{path}" alt="{escaped(alt)}" width="260">]({latest(edition)})')
     for edition, repo in REPOS.items():
-        release = data.get(edition, {}).get('release')
         url = f'https://github.com/{repo}'
-        change = release['url'] if release else f'{url}/releases'
-        if release:
-            for asset in release['assets']:
-                key = hashlib.sha256(asset['url'].encode()).hexdigest()[:16]
-                path = f'download/{edition}/generated-{key}.svg'
-                files[path] = card(asset, release)
-                alt = f"Download {asset['platform']} · {asset['architecture']} · {asset['type']} · {asset['format']} · {size_label(asset['size'])} · {release['tag']}"
-                target = urllib.parse.quote(asset['url'], safe=':/%')
-                links += [f'[<img src="assets/readme/{path}" alt="{escaped(alt)}" width="260">]({target})']
-            if not release['assets']:
-                details += [f'{edition.title()}: no installable files / Установочные файлы пока не опубликованы.']
-        else:
-            details += [f'{edition.title()}: ' + ('No stable release yet / Стабильного релиза пока нет.' if edition in data else 'Release data temporarily unavailable / Данные релиза временно недоступны.')]
-        details += [f'{edition.title()}: [Releases]({url}/releases) · [Source]({url}) · [Changelog]({change})' + (f' · {md_text(release["date"])}' if release else '')]
-        if release and release.get('checksums'):
-            checksum_url = urllib.parse.quote(release['checksums'], safe=':/%')
-            details[-1] += f' · [SHA-256]({checksum_url})'
-    block += ['## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '', ' '.join(links), '', '<br>\n'.join(details), '', '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
+        details.append(f'{edition.title()}: [Latest release]({latest(edition)}) · [All releases]({url}/releases) · [Source]({url})')
+    block = [START, '<p align="center">' + ''.join(pieces) + '</p>', '',
+             '## Download / Скачать', '', 'Stable builds only · Только стабильные сборки.', '',
+             'Open the latest release and choose the matching file under Assets. / Откройте актуальный релиз и выберите нужный файл в Assets.', '',
+             ' '.join(links), '', '<br>\n'.join(details), '',
+             'Verify files against `SHA256SUMS` in release Assets. / Контрольные суммы находятся в файле `SHA256SUMS` релиза.', '',
+             '[Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)', END]
     return files, '\n'.join(block)
 
 
@@ -288,25 +150,10 @@ def write_changed(path, content):
             os.unlink(temporary)
 
 
-def refresh(data):
-    data = dict(data)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        futures = {edition: pool.submit(fetch_release, repo) for edition, repo in REPOS.items()}
-        for edition, future in futures.items():
-            try:
-                data[edition] = future.result()
-            except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as error:
-                if isinstance(error, urllib.error.HTTPError):
-                    error.close()
-                print(f'{edition}: API unavailable ({type(error).__name__}); preserving last-known metadata', file=sys.stderr)
-    return data
-
-
 def main():
     global ROOT, THEME
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
-    parser.add_argument('--offline', action='store_true', help='Render last-known metadata without network')
     args = parser.parse_args()
     ROOT = args.root.resolve()
     base = ROOT / 'assets/readme'
@@ -318,11 +165,7 @@ def main():
         raise SystemExit('Another generator is running; retry after it exits. Check for an active process before removing a stale lock.')
     os.close(descriptor)
     try:
-        cache = base / 'release-data.json'
-        data = json.loads(cache.read_text(encoding='utf-8')) if cache.exists() else {}
-        if not args.offline:
-            data = refresh(data)
-        files, block = make_files(data)
+        files, block = make_files()
         readme = ROOT / 'README.md'
         updated = update_readme(readme.read_text(encoding='utf-8'), block)
         for path, content in files.items():
@@ -331,7 +174,6 @@ def main():
             for path in (base / 'download' / edition).glob('generated-*.svg'):
                 if path.relative_to(base).as_posix() not in files:
                     path.unlink()
-        write_changed(cache, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + '\n')
         write_changed(readme, updated)
     finally:
         lock.unlink()

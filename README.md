@@ -1,16 +1,20 @@
 # Pirate Cinema
 
 <!-- DOWNLOAD_CENTER_START -->
-<p align="center"><a href="https://github.com/cyberboy1999/pirate-cinema/releases/tag/v1.0.2"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-desktop-mobile.svg"><img src="assets/readme/banner-desktop.svg" alt="Pirate Cinema — Desktop v1.0.2" width="38%"></picture></a><a href="https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.3"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-android-mobile.svg"><img src="assets/readme/banner-android.svg" alt="Pirate Cinema — Android v0.6.3" width="30%"></picture></a><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-art-mobile.svg"><img src="assets/readme/banner-art.svg" alt="Pirate Cinema ship mark" width="32%"></picture></p>
+<p align="center"><a href="https://github.com/cyberboy1999/pirate-cinema/releases/latest"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-desktop-mobile.svg"><img src="assets/readme/banner-desktop.svg" alt="Pirate Cinema — Desktop latest release" width="38%"></picture></a><a href="https://github.com/cyberboy1999/pirate-cinema-android/releases/latest"><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-android-mobile.svg"><img src="assets/readme/banner-android.svg" alt="Pirate Cinema — Android latest release" width="30%"></picture></a><picture><source media="(max-width: 600px)" srcset="assets/readme/banner-art-mobile.svg"><img src="assets/readme/banner-art.svg" alt="Pirate Cinema ship mark" width="32%"></picture></p>
 
 ## Download / Скачать
 
 Stable builds only · Только стабильные сборки.
 
-[<img src="assets/readme/download/desktop/generated-c8bb7c25755f35b2.svg" alt="Download Windows · x64 · Installer · EXE · 53.8 MiB · v1.0.2" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.2/Pirate-Cinema-Setup-1.0.2-win-x64.exe) [<img src="assets/readme/download/desktop/generated-fb570b4ed7ed8d42.svg" alt="Download Linux · x64 · Portable · APPIMAGE · 13.7 MiB · v1.0.2" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.2/Pirate-Cinema-1.0.2-x86_64.AppImage) [<img src="assets/readme/download/android/generated-d3e553a1ed91a40d.svg" alt="Download Android · ARM64 + ARMv7 · Application · APK · 37.4 MiB · v0.6.3" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.3/Pirate-Cinema-Android-0.6.3-arm32-arm64.apk)
+Open the latest release and choose the matching file under Assets. / Откройте актуальный релиз и выберите нужный файл в Assets.
 
-Desktop: [Releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema) · [Changelog](https://github.com/cyberboy1999/pirate-cinema/releases/tag/v1.0.2) · 2026-12-30 · [SHA-256](https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.2/SHA256SUMS)<br>
-Android: [Releases](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema-android) · [Changelog](https://github.com/cyberboy1999/pirate-cinema-android/releases/tag/v0.6.3) · 2026-12-12 · [SHA-256](https://github.com/cyberboy1999/pirate-cinema-android/releases/download/v0.6.3/SHA256SUMS)
+[<img src="assets/readme/download/desktop/generated-windows.svg" alt="Latest Windows · x64 · EXE release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/desktop/generated-appimage.svg" alt="Latest Linux · x64 · AppImage release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/desktop/generated-flatpak.svg" alt="Latest Linux · x64 · Flatpak release" width="260">](https://github.com/cyberboy1999/pirate-cinema/releases/latest) [<img src="assets/readme/download/android/generated-android.svg" alt="Latest Android · ARM64 + ARMv7 · APK release" width="260">](https://github.com/cyberboy1999/pirate-cinema-android/releases/latest)
+
+Desktop: [Latest release](https://github.com/cyberboy1999/pirate-cinema/releases/latest) · [All releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema)<br>
+Android: [Latest release](https://github.com/cyberboy1999/pirate-cinema-android/releases/latest) · [All releases](https://github.com/cyberboy1999/pirate-cinema-android/releases) · [Source](https://github.com/cyberboy1999/pirate-cinema-android)
+
+Verify files against `SHA256SUMS` in release Assets. / Контрольные суммы находятся в файле `SHA256SUMS` релиза.
 
 [Report a bug / Сообщить об ошибке](https://github.com/cyberboy1999/pirate-cinema/issues) · [Documentation / Документация](COMPONENTS.md)
 <!-- DOWNLOAD_CENTER_END -->

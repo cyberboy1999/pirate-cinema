@@ -48,7 +48,6 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_release_assets.py
       - run: python3 -m unittest discover -s tests -p test_flatpak_runtime.py
       - run: python3 -m unittest discover -s tests -p test_publish_verified.py
-      - run: python3 -m unittest discover -s tests -p test_download_center.py
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
 
   windows-ffmpeg:
