@@ -40,7 +40,7 @@
         "-Dintrospection=disabled"
       ],
       "post-install": [
-        "install -Dm644 COPYING /app/share/licenses/gstreamer/COPYING"
+        "install -Dm644 /run/build/gstreamer/COPYING /app/share/licenses/gstreamer/COPYING"
       ],
       "sources": [
         {
@@ -63,7 +63,7 @@
         "-Dintrospection=disabled"
       ],
       "post-install": [
-        "install -Dm644 COPYING /app/share/licenses/gst-plugins-base/COPYING"
+        "install -Dm644 /run/build/gst-plugins-base/COPYING /app/share/licenses/gst-plugins-base/COPYING"
       ],
       "sources": [
         {
@@ -85,7 +85,7 @@
         "-Dexamples=disabled"
       ],
       "post-install": [
-        "install -Dm644 COPYING /app/share/licenses/gst-plugins-good/COPYING"
+        "install -Dm644 /run/build/gst-plugins-good/COPYING /app/share/licenses/gst-plugins-good/COPYING"
       ],
       "sources": [
         {
@@ -108,7 +108,7 @@
         "-Dintrospection=disabled"
       ],
       "post-install": [
-        "install -Dm644 COPYING /app/share/licenses/gst-plugins-bad/COPYING"
+        "install -Dm644 /run/build/gst-plugins-bad/COPYING /app/share/licenses/gst-plugins-bad/COPYING"
       ],
       "sources": [
         {
@@ -129,7 +129,7 @@
         "-Ddoc=disabled"
       ],
       "post-install": [
-        "install -Dm644 COPYING /app/share/licenses/gst-plugins-ugly/COPYING"
+        "install -Dm644 /run/build/gst-plugins-ugly/COPYING /app/share/licenses/gst-plugins-ugly/COPYING"
       ],
       "sources": [
         {
@@ -150,7 +150,7 @@
         "-Ddoc=disabled"
       ],
       "post-install": [
-        "install -Dm644 COPYING /app/share/licenses/gst-libav/COPYING"
+        "install -Dm644 /run/build/gst-libav/COPYING /app/share/licenses/gst-libav/COPYING"
       ],
       "sources": [
         {
