@@ -1219,13 +1219,30 @@ impl DhtTrackerBuilder {
         let item_signature = self.verifier.take();
         let mut routing_nodes = std::mem::take(&mut self.routing_nodes);
 
-        for node_url in self.routing_node_urls.drain(..).filter_map(Self::host) {
-            match lookup_host(node_url.as_str()).await {
-                Ok(addrs) => {
-                    routing_nodes.extend(addrs);
+        // A tunnel's slow or unreachable DNS answer must not discard faster
+        // bootstrap nodes. Resolve independently through the system resolver,
+        // never via hardcoded external DNS or a different network interface.
+        let hosts: Vec<_> = self
+            .routing_node_urls
+            .drain(..)
+            .filter_map(Self::host)
+            .collect();
+        let mut resolved = futures::stream::iter(hosts.into_iter().map(|node_url| async move {
+            match timeout(Duration::from_secs(3), lookup_host(node_url.as_str())).await {
+                Ok(Ok(addrs)) => addrs.collect::<Vec<_>>(),
+                Ok(Err(e)) => {
+                    trace!("DHT router node failed to resolve \"{}\", {}", node_url, e);
+                    Vec::new()
                 }
-                Err(e) => trace!("DHT router node failed to resolve \"{}\", {}", node_url, e),
+                Err(_) => {
+                    trace!("DHT router node resolution timed out \"{}\"", node_url);
+                    Vec::new()
+                }
             }
+        }))
+        .buffer_unordered(8);
+        while let Some(addrs) = resolved.next().await {
+            routing_nodes.extend(addrs);
         }
 
         DhtTracker::new(Config {

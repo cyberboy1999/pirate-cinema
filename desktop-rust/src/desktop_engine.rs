@@ -3,7 +3,8 @@
 use crate::{magnet_info_hash, AddResult, SearchResult, Torrent, VideoFile};
 use std::{
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 static ENGINE_SHUTTING_DOWN: std::sync::atomic::AtomicBool =
@@ -230,13 +231,6 @@ fn publish_video_copy(
 pub fn is_active(hash: &str) -> Result<bool, String> {
     Ok(crate::fx_stream::is_active(hash))
 }
-fn torznab_download_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .max_redirects(0)
-        .timeout_global(Some(std::time::Duration::from_secs(20)))
-        .build()
-        .into()
-}
 
 pub fn add_magnet(_: &str, magnet: &str, title: &str) -> Result<AddResult, String> {
     if magnet.starts_with("http://") || magnet.starts_with("https://") {
@@ -246,7 +240,7 @@ pub fn add_magnet(_: &str, magnet: &str, title: &str) -> Result<AddResult, Strin
         {
             return Err("Ссылка загрузки не принадлежит настроенному Torznab".into());
         }
-        let agent = torznab_download_agent();
+        let agent = crate::torznab_agent(magnet, Duration::from_secs(20));
         let mut response = agent
             .get(magnet)
             .call()
@@ -342,10 +336,7 @@ pub fn search_all_sources(
     query: &str,
 ) -> Result<Vec<SearchResult>, String> {
     let mut titles = vec![query.trim().to_owned()];
-    let movie = crate::metadata::lookup(query, false)
-        .ok()
-        .flatten()
-        .or_else(|| crate::metadata::lookup(query, true).ok().flatten());
+    let movie = crate::metadata::lookup_search(query).ok().flatten();
     if let Some(movie) = movie {
         titles.extend(alternate_search_titles(
             query,
@@ -398,18 +389,20 @@ fn search_source_titles_at(
     } else {
         crate::embedded::search_cached_aliases(root, titles)
     };
-    if let Some(items) = cached {
+    if source == "torznab" {
+        found = search_torznab_titles(
+            &preferences.torznab_url,
+            &preferences.torznab_api_key,
+            titles,
+        )?;
+        succeeded = true;
+    } else if let Some(items) = cached {
         succeeded = true;
         found = items;
     } else {
         for query in titles.iter().take(3) {
             let response = match source.as_str() {
                 "torrents_csv" => search_torrents_csv(query),
-                "torznab" => search_torznab(
-                    &preferences.torznab_url,
-                    &preferences.torznab_api_key,
-                    query,
-                ),
                 _ => crate::embedded::search(root, query),
             };
             match response {
@@ -485,58 +478,73 @@ fn search_torrents_csv(query: &str) -> Result<Vec<SearchResult>, String> {
     if query.trim().chars().count() < 3 {
         return Err("Torrents.csv: минимум 3 символа".into());
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(15)))
+    let encoded = encode(query.trim());
+    // Keep the first successful page even if the VPN stalls on pagination.
+    let first: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(5)))
+        .timeout_global(Some(Duration::from_secs(12)))
         .build()
         .into();
-    let mut response = agent
-        .get(format!(
-            "https://torrents-csv.com/service/search?size=100&q={}",
-            encode(query.trim())
-        ))
-        .call()
-        .map_err(|_| "Torrents.csv: сервис недоступен")?;
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(4 * 1024 * 1024)
-        .read_to_string()
-        .map_err(|_| "Torrents.csv: не удалось прочитать ответ")?;
-    let mut found = parse_torrents_csv(&body)?;
-    let mut next = serde_json::from_str::<serde_json::Value>(&body)
-        .ok()
-        .and_then(|v| v.get("next").and_then(|n| n.as_u64()));
-    for _ in 0..3 {
-        let Some(cursor) = next else {
-            break;
+    let more: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(3)))
+        .timeout_global(Some(Duration::from_secs(3)))
+        .build()
+        .into();
+    search_csv_pages(query, |cursor| {
+        let (agent, url) = match cursor {
+            None => (
+                &first,
+                format!("https://torrents-csv.com/service/search?size=100&q={encoded}"),
+            ),
+            Some(cursor) => (
+                &more,
+                format!("https://torrents-csv.com/service/search?q={encoded}&after={cursor}"),
+            ),
         };
         let mut response = agent
-            .get(format!(
-                "https://torrents-csv.com/service/search?q={}&after={cursor}",
-                encode(query.trim())
-            ))
+            .get(url)
             .call()
-            .map_err(|_| "Torrents.csv: ошибка следующей страницы")?;
-        let body = response
+            .map_err(|_| "Torrents.csv: сервис недоступен")?;
+        response
             .body_mut()
             .with_config()
             .limit(4 * 1024 * 1024)
             .read_to_string()
-            .map_err(|_| "Torrents.csv: ошибка чтения страницы")?;
-        for item in parse_torrents_csv(&body)? {
-            if !found.iter().any(|saved| saved.hash == item.hash) {
+            .map_err(|_| "Torrents.csv: не удалось прочитать ответ".into())
+    })
+}
+
+fn search_csv_pages(
+    query: &str,
+    mut fetch: impl FnMut(Option<u64>) -> Result<String, String>,
+) -> Result<Vec<SearchResult>, String> {
+    let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut next = None;
+    for _ in 0..4 {
+        let page = fetch(next).and_then(|body| {
+            let items = parse_torrents_csv(&body)?;
+            let following = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("next").and_then(|n| n.as_u64()));
+            Ok((items, following))
+        });
+        let (items, following) = match page {
+            Ok(page) => page,
+            Err(error) if found.is_empty() => return Err(error),
+            Err(_) => break,
+        };
+        for item in relevant_results(items, query) {
+            if seen.insert(item.hash.clone()) {
                 found.push(item);
             }
         }
-        let following = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|v| v.get("next").and_then(|n| n.as_u64()));
-        if following == next || found.len() >= 100 {
+        if following.is_none() || following == next || found.len() >= 100 {
             break;
         }
         next = following;
     }
-    Ok(relevant_results(found, query))
+    Ok(found)
 }
 
 fn parse_torrents_csv(body: &str) -> Result<Vec<SearchResult>, String> {
@@ -614,41 +622,134 @@ fn video_categories(xml: &str) -> Result<Vec<String>, String> {
     }
     Ok(categories)
 }
-fn search_torznab(host: &str, key: &str, query: &str) -> Result<Vec<SearchResult>, String> {
-    crate::settings::validate_torznab(host, key)?;
-    let host = host.trim();
-    let endpoint = if host.to_ascii_lowercase().contains("/api/v2.0/indexers/")
-        && !host.trim_end_matches('/').ends_with("/api")
-    {
-        format!("{}/api", host.trim_end_matches('/'))
-    } else {
-        host.to_owned()
-    };
+// A single short-lived capability entry avoids fetching t=caps for every
+// alias and subsequent query. Successful capabilities only, scoped to the
+// exact configured endpoint and API key; never logged or persisted.
+struct CachedTorznabCaps {
+    endpoint: String,
+    key: String,
+    categories: String,
+    at: Instant,
+}
+static TORZNAB_CAPS: Mutex<Option<CachedTorznabCaps>> = Mutex::new(None);
+
+fn torznab_categories(agent: &ureq::Agent, endpoint: &str, key: &str) -> Result<String, String> {
+    if let Ok(cache) = TORZNAB_CAPS.lock() {
+        if let Some(cached) = cache.as_ref() {
+            if cached.endpoint == endpoint
+                && cached.key == key
+                && cached.at.elapsed() < Duration::from_secs(300)
+            {
+                return Ok(cached.categories.clone());
+            }
+        }
+    }
     let separator = if endpoint.contains('?') { '&' } else { '?' };
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(15)))
-        .build()
-        .into();
-    let caps_url = format!("{endpoint}{separator}t=caps&apikey={}", encode(key.trim()));
-    let mut caps_response = agent
+    let caps_url = format!("{endpoint}{separator}t=caps&apikey={}", encode(key));
+    let mut response = agent
         .get(caps_url)
         .call()
         .map_err(|_| "Torznab: не удалось получить категории t=caps")?;
-    let caps = caps_response
+    if !response.status().is_success() {
+        return Err("Torznab: перенаправление или ошибка t=caps".into());
+    }
+    let caps = response
         .body_mut()
         .with_config()
         .limit(1024 * 1024)
         .read_to_string()
         .map_err(|_| "Torznab: ошибка чтения t=caps")?;
     let categories = video_categories(&caps)?.join(",");
+    if let Ok(mut cache) = TORZNAB_CAPS.lock() {
+        *cache = Some(CachedTorznabCaps {
+            endpoint: endpoint.to_owned(),
+            key: key.to_owned(),
+            categories: categories.clone(),
+            at: Instant::now(),
+        });
+    }
+    Ok(categories)
+}
+
+fn search_torznab_titles(
+    host: &str,
+    key: &str,
+    titles: &[String],
+) -> Result<Vec<SearchResult>, String> {
+    crate::settings::validate_torznab(host, key)?;
+    let host = host.trim();
+    let key = key.trim();
+    if host.is_empty() || titles.is_empty() {
+        return Err("Torznab: укажите настройки и название".into());
+    }
+    let endpoint = crate::torznab_endpoint(host);
+    let caps = torznab_categories(
+        &crate::torznab_agent(&endpoint, Duration::from_secs(8)),
+        &endpoint,
+        key,
+    )?;
+    let agent = crate::torznab_agent(&endpoint, Duration::from_secs(15));
+    // At most three independent searches. Preserve title order and retain
+    // successes even if another alias times out on the tunnel.
+    let replies = std::thread::scope(|scope| {
+        let workers: Vec<_> = titles
+            .iter()
+            .take(3)
+            .map(|query| {
+                let agent = &agent;
+                let endpoint = &endpoint;
+                let caps = &caps;
+                scope.spawn(move || search_torznab_query(agent, endpoint, key, caps, query))
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|_| Err("Torznab: ошибка фонового поиска".into()))
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut found = Vec::new();
+    let mut errors = Vec::new();
+    let mut succeeded = false;
+    for reply in replies {
+        match reply {
+            Ok(items) => {
+                succeeded = true;
+                found.extend(items);
+            }
+            Err(error) if !errors.contains(&error) => errors.push(error),
+            Err(_) => {}
+        }
+    }
+    if succeeded {
+        Ok(found)
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+fn search_torznab_query(
+    agent: &ureq::Agent,
+    endpoint: &str,
+    key: &str,
+    categories: &str,
+    query: &str,
+) -> Result<Vec<SearchResult>, String> {
+    let separator = if endpoint.contains('?') { '&' } else { '?' };
     let mut response = agent
         .get(format!(
             "{endpoint}{separator}t=search&cat={categories}&limit=100&apikey={}&q={}",
-            encode(key.trim()),
+            encode(key),
             encode(query)
         ))
         .call()
         .map_err(|_| "Jackett/Torznab: ошибка запроса (адрес и ключ скрыты)")?;
+    if !response.status().is_success() {
+        return Err("Torznab: перенаправление или ошибка поиска".into());
+    }
     use std::io::Read;
     let mut body = String::new();
     response
@@ -806,7 +907,15 @@ pub fn ram_stats() -> serde_json::Value {
 }
 
 pub fn hls_stats() -> serde_json::Value {
-    crate::web_stream::ram_stats()
+    #[cfg(feature = "desktop")]
+    {
+        crate::web_stream::ram_stats()
+    }
+    // Headless engine builds have no HLS service.
+    #[cfg(not(feature = "desktop"))]
+    {
+        serde_json::json!({})
+    }
 }
 
 pub fn network_diagnostic(_hash: &str) -> String {
@@ -862,7 +971,146 @@ pub fn buffer_status() -> serde_json::Value {
 mod tests {
     #[test]
     fn torznab_downloads_use_a_direct_response() {
-        assert_eq!(super::torznab_download_agent().config().max_redirects(), 0);
+        assert_eq!(
+            crate::torznab_agent("http://localhost:9117", Duration::from_secs(20))
+                .config()
+                .max_redirects(),
+            0
+        );
+        assert!(crate::loopback_url("http://127.0.0.1:9117/api"));
+        assert!(crate::loopback_url("http://[::1]:9117/api"));
+        assert!(crate::loopback_url("http://localhost:9117/api"));
+        assert!(!crate::loopback_url("https://localhost.example.com/api"));
+        assert!(!crate::loopback_url("http://192.168.1.1:9117/api"));
+        assert!(!crate::loopback_url("https://example.com/api"));
+        assert!(
+            crate::torznab_agent("http://localhost:9117", Duration::from_secs(8))
+                .config()
+                .proxy()
+                .is_none()
+        );
+        let external = crate::torznab_agent("https://example.com/api", Duration::from_secs(8));
+        let default: ureq::Agent = ureq::Agent::config_builder().build().into();
+        assert_eq!(
+            external.config().proxy().is_some(),
+            default.config().proxy().is_some()
+        );
+        assert_eq!(
+            crate::torznab_endpoint(
+                "http://localhost:9117/api/v2.0/indexers/all/results/torznab?foo=bar"
+            ),
+            "http://localhost:9117/api/v2.0/indexers/all/results/torznab/api?foo=bar"
+        );
+        assert_eq!(
+            crate::torznab_endpoint(
+                "http://localhost:9117/api/v2.0/indexers/all/results/torznab/api"
+            ),
+            "http://localhost:9117/api/v2.0/indexers/all/results/torznab/api"
+        );
+    }
+
+    #[test]
+    fn csv_keeps_relevant_first_page_when_next_page_stalls() {
+        let hash = "a".repeat(40);
+        let first = serde_json::json!({"torrents":[{"infohash":hash,"name":"Synthetic QA video","size_bytes":10,"seeders":2}],"next":10}).to_string();
+        let mut calls = Vec::new();
+        let result = super::search_csv_pages("Synthetic QA", |cursor| {
+            calls.push(cursor);
+            if cursor.is_none() {
+                Ok(first.clone())
+            } else {
+                Err("network timeout".into())
+            }
+        })
+        .unwrap();
+        assert_eq!(calls, [None, Some(10)]);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].hash, hash);
+        assert!(
+            super::search_csv_pages("Synthetic QA", |_| Err("network timeout".into())).is_err()
+        );
+    }
+
+    #[test]
+    fn torznab_caps_are_reused_and_alias_errors_keep_successes() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        let requests = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let captured = requests.clone();
+        let activity = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let peak = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let measured_peak = peak.clone();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let worker = std::thread::spawn(move || {
+            let mut workers = Vec::new();
+            while workers.len() < 4 && Instant::now() < deadline {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(connection) => connection,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(e) => panic!("{e}"),
+                };
+                let requests = captured.clone();
+                let activity = activity.clone();
+                let peak = peak.clone();
+                workers.push(std::thread::spawn(move || {
+                    stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                    let mut reader = BufReader::new(&stream);
+                    let mut request = String::new();
+                    reader.read_line(&mut request).unwrap();
+                    loop { let mut header=String::new(); if reader.read_line(&mut header).unwrap() == 0 || header == "\r\n" { break; } }
+                    drop(reader);
+                    requests.lock().unwrap().push(request.clone());
+                    if request.contains("t=search") {
+                        use std::sync::atomic::Ordering::SeqCst;
+                        let active = activity.fetch_add(1, SeqCst) + 1;
+                        peak.fetch_max(active, SeqCst);
+                        std::thread::sleep(Duration::from_millis(150));
+                        activity.fetch_sub(1, SeqCst);
+                    }
+                    let (status, body) = if request.contains("t=caps") {
+                        ("200 OK", "<caps><categories><category id=\"2000\"/></categories></caps>".to_owned())
+                    } else if request.contains("Synthetic%20Bad") {
+                        ("503 Service Unavailable", " unavailable".to_owned())
+                    } else {
+                        ("200 OK", format!("<rss><channel><item><title>Synthetic QA video</title><link>magnet:?xt=urn:btih:{}</link></item></channel></rss>", "a".repeat(40)))
+                    };
+                    write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                }));
+            }
+            for handle in workers {
+                handle.join().unwrap();
+            }
+        });
+        let first = super::search_torznab_titles(
+            &url,
+            "qa-key",
+            &["Synthetic Bad".into(), "Synthetic QA".into()],
+        )
+        .unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(
+            super::search_torznab_titles(&url, "qa-key", &["Synthetic QA".into()])
+                .unwrap()
+                .len(),
+            1
+        );
+        worker.join().unwrap();
+        assert_eq!(measured_peak.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(requests.iter().filter(|r| r.contains("t=caps")).count(), 1);
+        assert_eq!(
+            requests.iter().filter(|r| r.contains("t=search")).count(),
+            3
+        );
     }
 
     #[test]

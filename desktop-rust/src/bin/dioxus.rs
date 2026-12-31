@@ -2439,6 +2439,10 @@ fn start_search(
     poster.set(String::new());
     spawn(async move {
         let metadata_query = value.clone();
+        let metadata_query_for_aliases = metadata_query.clone();
+        // Metadata and the primary source are independent network/CPU work.
+        // Start them together; never delay the first search result for posters.
+        let lookup = tokio::task::spawn_blocking(move || metadata::lookup_search(&metadata_query));
         let primary_source = source.clone();
         let result = tokio::task::spawn_blocking(move || {
             search_source_titles(&primary_source, &value, std::slice::from_ref(&value))
@@ -2462,14 +2466,7 @@ fn start_search(
             }
         };
         busy.set(false);
-        let metadata_query_for_aliases = metadata_query.clone();
-
-        let lookup =
-            tokio::task::spawn_blocking(move || match metadata::lookup(&metadata_query, false) {
-                Ok(Some(item)) => Ok(Some(item)),
-                Ok(None) | Err(_) => metadata::lookup(&metadata_query, true),
-            })
-            .await;
+        let lookup = lookup.await;
         if !current() {
             return;
         }

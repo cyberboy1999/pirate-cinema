@@ -15,6 +15,16 @@ use providers::{tvmaze::TvMazeProvider, MetadataProvider, ProviderRecord};
 pub fn lookup(title: &str, series: bool) -> Result<Option<Movie>, String> {
     MetadataManager.lookup(title, MediaType::from_series(series))
 }
+/// Search already checks both movie and series in the catalog provider.
+/// If they fail, go straight to the independent TVmaze provider instead of
+/// repeating the same Cinemeta/Wikidata timeouts with inverted type order.
+pub fn lookup_search(title: &str) -> Result<Option<Movie>, String> {
+    let primary = catalog::lookup(title, false);
+    if matches!(&primary, Ok(Some(_))) {
+        return primary;
+    }
+    tvmaze_fallback(title, primary)
+}
 pub fn movie_poster_jpeg(movie: &Movie, series: bool) -> Result<Vec<u8>, String> {
     catalog::movie_poster_jpeg(movie, series)
 }
@@ -42,15 +52,22 @@ impl MetadataManager {
         if matches!(&primary, Ok(Some(_))) || !matches!(media_type, MediaType::Series) {
             return primary;
         }
-        let mut query = catalog::title_candidates(title)
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| title.to_owned());
-        if let Some(year) = catalog::clean_title(title).1 {
-            query.push_str(&format!(" ({year})"));
-        }
-        finish_lookup(primary, TvMazeProvider.search(&query, media_type))
+        tvmaze_fallback(title, primary)
     }
+}
+
+fn tvmaze_fallback(
+    title: &str,
+    primary: Result<Option<Movie>, String>,
+) -> Result<Option<Movie>, String> {
+    let mut query = catalog::title_candidates(title)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| title.to_owned());
+    if let Some(year) = catalog::clean_title(title).1 {
+        query.push_str(&format!(" ({year})"));
+    }
+    finish_lookup(primary, TvMazeProvider.search(&query, MediaType::Series))
 }
 
 fn finish_lookup(

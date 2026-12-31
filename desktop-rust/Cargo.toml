@@ -7,9 +7,9 @@ autoexamples = false
 
 [features]
 default = ["desktop", "rutube-prototype"]
-desktop = ["torrent-engine", "dep:axum", "dep:dioxus", "dioxus/desktop", "dep:rfd", "dep:tempfile", "dep:tray-icon", "dep:gtk"]
+desktop = ["torrent-engine", "dep:dioxus", "dioxus/desktop", "dep:rfd", "dep:tempfile", "dep:tray-icon", "dep:gtk"]
 rutube-prototype = []
-fx-stream = ["dep:fx-torrent", "dep:anyhow", "dep:async-trait", "dep:futures", "dep:sha1", "dep:sha2"]
+fx-stream = ["dep:axum", "dep:fx-torrent", "dep:anyhow", "dep:async-trait", "dep:futures", "dep:sha1", "dep:sha2"]
 torrent-engine = ["fx-stream", "dep:flate2", "dep:quick-xml", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "tokio/net", "serde/rc"]
 
 [dependencies]

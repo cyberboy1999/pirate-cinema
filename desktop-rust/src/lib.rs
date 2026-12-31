@@ -591,18 +591,64 @@ pub fn configure_torznab(base_url: &str, host: &str, key: &str) -> Result<(), St
     Ok(())
 }
 
+/// Only literal loopback is exempt from HTTP proxying. Internet requests keep
+/// the user's proxy and OS routing (including a VPN tunnel).
+#[cfg(not(target_os = "android"))]
+pub(crate) fn loopback_url(url: &str) -> bool {
+    url.parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|uri| uri.host().map(str::to_owned))
+        .is_some_and(|host| {
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback())
+        })
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn torznab_agent(url: &str, timeout: std::time::Duration) -> ureq::Agent {
+    let mut config = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_connect(Some(std::time::Duration::from_secs(5)))
+        .timeout_global(Some(timeout));
+    if loopback_url(url) {
+        config = config.proxy(None);
+    }
+    config.build().into()
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn torznab_endpoint(host: &str) -> String {
+    let host = host.trim();
+    let (path, query) = host
+        .split_once('?')
+        .map_or((host, None), |(path, query)| (path, Some(query)));
+    let normalized = path.trim_end_matches('/');
+    let mut endpoint = if normalized
+        .to_ascii_lowercase()
+        .contains("/api/v2.0/indexers/")
+        && !normalized.ends_with("/api")
+    {
+        format!("{normalized}/api")
+    } else {
+        path.to_owned()
+    };
+    if let Some(query) = query {
+        endpoint.push('?');
+        endpoint.push_str(query);
+    }
+    endpoint
+}
+
 #[cfg(not(target_os = "android"))]
 pub fn test_torznab(host: &str, key: &str) -> Result<(), String> {
     crate::settings::validate_torznab(host, key)?;
     if host.trim().is_empty() {
         return Ok(());
     }
-    let host = host.trim();
-    let endpoint = if host.to_ascii_lowercase().contains("/api/v2.0/indexers/") {
-        format!("{}/api", host.trim_end_matches('/'))
-    } else {
-        host.to_owned()
-    };
+    let endpoint = torznab_endpoint(host);
     let separator = if endpoint.contains('?') { '&' } else { '?' };
     let encoded_key: String = key
         .trim()
@@ -614,16 +660,16 @@ pub fn test_torznab(host: &str, key: &str) -> Result<(), String> {
             _ => format!("%{byte:02X}"),
         })
         .collect();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(15)))
-        .build()
-        .into();
+    let agent = torznab_agent(&endpoint, std::time::Duration::from_secs(8));
     const MAX_CAPS_BYTES: usize = 1024 * 1024;
     let mut body = String::new();
     let mut response = agent
         .get(format!("{endpoint}{separator}apikey={encoded_key}&t=caps"))
         .call()
-        .map_err(|error| format!("Jackett/Torznab РЅРµ РѕС‚РІРµС‡Р°РµС‚: {error}"))?;
+        .map_err(|_| "Torznab: не удалось получить t=caps (адрес и ключ скрыты)")?;
+    if !response.status().is_success() {
+        return Err("Torznab: перенаправление или ошибка t=caps".into());
+    }
     use std::io::Read;
     response
         .body_mut()

@@ -7,14 +7,16 @@ use std::{io::Read, path::Path, time::Duration};
 const INDEX_URL: &str = "https://releases.yourok.ru/torr/rutor.ls";
 const MAX_INDEX: u64 = 80 * 1024 * 1024;
 
+// A cold cache download is shared across in-process searches. The lock is
+// never taken on the warm path and no partial download is ever published.
+static INDEX_DOWNLOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static NEXT_PART: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Fetches the public index, never uploads the query, library, or history.
 pub fn search(profile: &Path, query: &str) -> Result<Vec<SearchResult>, String> {
-    let words = query_tokens(query)?;
-    let root = profile.join("rqbit");
-    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let path = root.join("rutor.ls");
-    if !path.exists() {
+    search_with_index(profile, query, |output| {
         let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(8)))
             .timeout_global(Some(Duration::from_secs(180)))
             .build()
             .into();
@@ -22,28 +24,63 @@ pub fn search(profile: &Path, query: &str) -> Result<Vec<SearchResult>, String> 
             .get(INDEX_URL)
             .call()
             .map_err(|e| format!("Индекс поиска: {e}"))?;
-        let temporary = root.join("rutor.ls.part");
-        let mut output = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
-        let length = std::io::copy(
-            &mut response.body_mut().as_reader().take(MAX_INDEX + 1),
-            &mut output,
-        )
-        .map_err(|e| e.to_string())?;
-        drop(output);
-        if length > MAX_INDEX {
-            return Err("Индекс превышает допустимый размер".into());
+        if !response.status().is_success() {
+            return Err("Индекс поиска: сервер не вернул файл".into());
         }
-        let result = search_index(
-            std::fs::File::open(&temporary).map_err(|e| e.to_string())?,
-            &words,
-        )?;
-        std::fs::rename(temporary, path).map_err(|e| e.to_string())?;
-        return Ok(result);
+        std::io::copy(
+            &mut response.body_mut().as_reader().take(MAX_INDEX + 1),
+            output,
+        )
+        .map_err(|e| e.to_string())
+    })
+}
+
+fn search_with_index(
+    profile: &Path,
+    query: &str,
+    fetch: impl FnOnce(&mut std::fs::File) -> Result<u64, String>,
+) -> Result<Vec<SearchResult>, String> {
+    let words = query_tokens(query)?;
+    let root = profile.join("rqbit");
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let path = root.join("rutor.ls");
+    if !path.exists() {
+        let _guard = INDEX_DOWNLOAD
+            .lock()
+            .map_err(|_| "Индекс поиска: ошибка блокировки")?;
+        if !path.exists() {
+            // Different processes also use different temporary files.
+            let temporary = root.join(format!(
+                "rutor.ls.{}-{}.part",
+                std::process::id(),
+                NEXT_PART.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
+            let mut output = std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&temporary)
+                .map_err(|e| e.to_string())?;
+            let result = (|| {
+                let length = fetch(&mut output)?;
+                if length > MAX_INDEX {
+                    return Err("Индекс превышает допустимый размер".into());
+                }
+                output.sync_all().map_err(|e| e.to_string())?;
+                drop(output);
+                let result = search_index(
+                    std::fs::File::open(&temporary).map_err(|e| e.to_string())?,
+                    &words,
+                )?;
+                crate::atomic_file::replace(&temporary, &path)?;
+                Ok(result)
+            })();
+            if result.is_err() {
+                let _ = std::fs::remove_file(&temporary);
+            }
+            return result;
+        }
     }
-    search_index(
-        std::fs::File::open(path).map_err(|e| e.to_string())?,
-        &words,
-    )
+    cached_index_many(&path, &[words.as_slice()]).map(|mut groups| groups.pop().unwrap_or_default())
 }
 
 fn query_tokens(query: &str) -> Result<Vec<String>, String> {
@@ -68,15 +105,97 @@ pub fn search_cached_aliases(profile: &Path, titles: &[String]) -> Option<Vec<Se
     if words.len() < 2 {
         return None;
     }
-    let file = std::fs::File::open(profile.join("rqbit").join("rutor.ls")).ok()?;
+    let path = profile.join("rqbit").join("rutor.ls");
     let sets: Vec<_> = words.iter().map(Vec::as_slice).collect();
     Some(
-        search_index_many(file, &sets)
+        cached_index_many(&path, &sets)
             .ok()?
             .into_iter()
             .flatten()
             .collect(),
     )
+}
+
+// Bounded, process-local cache of successful searches. Invalidate when the
+// index changes and never persist query text or duplicate the whole index.
+struct CachedSearch {
+    path: std::path::PathBuf,
+    modified: std::time::SystemTime,
+    size: u64,
+    words: Vec<Vec<String>>,
+    matches: Vec<Vec<SearchResult>>,
+}
+static SEARCH_CACHE: std::sync::Mutex<std::collections::VecDeque<CachedSearch>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+fn cached_index_many(
+    path: &Path,
+    word_sets: &[&[String]],
+) -> Result<Vec<Vec<SearchResult>>, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let signature = file
+        .metadata()
+        .ok()
+        .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+    if let Some((modified, size)) = signature {
+        if let Ok(mut cache) = SEARCH_CACHE.lock() {
+            if let Some(index) = cache.iter().position(|entry| {
+                entry.path == path
+                    && entry.modified == modified
+                    && entry.size == size
+                    && entry
+                        .words
+                        .iter()
+                        .map(Vec::as_slice)
+                        .eq(word_sets.iter().copied())
+            }) {
+                let entry = cache.remove(index).unwrap();
+                let result = entry.matches.clone();
+                cache.push_front(entry);
+                return Ok(result);
+            }
+        }
+    }
+    let matches = search_index_many(file, word_sets)?;
+    // Reject oversized records from the cache rather than retaining unbounded memory.
+    let bytes = matches
+        .iter()
+        .flatten()
+        .map(|item| {
+            item.title.len()
+                + item.magnet.len()
+                + item.hash.len()
+                + item.size.len()
+                + item.source.len()
+                + item.tracker.len()
+        })
+        .sum::<usize>();
+    if bytes <= 128 * 1024 {
+        if let (Some((modified, size)), Ok(mut cache)) = (signature, SEARCH_CACHE.lock()) {
+            cache.retain(|entry| {
+                entry.path != path || (entry.modified == modified && entry.size == size)
+            });
+            // Another worker may have completed the same scan in the meantime.
+            if !cache.iter().any(|entry| {
+                entry.path == path
+                    && entry
+                        .words
+                        .iter()
+                        .map(Vec::as_slice)
+                        .eq(word_sets.iter().copied())
+            }) {
+                cache.push_front(CachedSearch {
+                    path: path.to_owned(),
+                    modified,
+                    size,
+                    words: word_sets.iter().map(|words| words.to_vec()).collect(),
+                    matches: matches.clone(),
+                });
+                cache.truncate(16);
+            }
+        }
+    }
+    Ok(matches)
 }
 
 fn tokens(value: &str) -> Vec<String> {
@@ -215,6 +334,50 @@ fn sort_top60(found: &mut Vec<SearchResult>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cold_search_shares_download_and_failed_transfer_leaves_no_partial_file() {
+        use std::{
+            io::Write,
+            sync::atomic::{AtomicUsize, Ordering},
+        };
+        let profile = tempfile::tempdir().unwrap();
+        assert!(
+            super::search_with_index(profile.path(), "Synthetic QA", |file| {
+                file.write_all(b"partial").unwrap();
+                Err("simulated tunnel drop".into())
+            })
+            .is_err()
+        );
+        let root = profile.path().join("rqbit");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+        let mut compressed = flate2::write::DeflateEncoder::new(Vec::new(), Default::default());
+        compressed
+            .write_all(
+                serde_json::json!([{"Title":"Synthetic QA video","Hash":"a".repeat(40),"Seed":1}])
+                    .to_string()
+                    .as_bytes(),
+            )
+            .unwrap();
+        let data = compressed.finish().unwrap();
+        let count = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            let profile = profile.path();
+            let fetch = |file: &mut std::fs::File| {
+                count.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                file.write_all(&data).unwrap();
+                Ok(data.len() as u64)
+            };
+            let one = scope.spawn(move || super::search_with_index(profile, "Synthetic QA", fetch));
+            let two =
+                scope.spawn(move || super::search_with_index(profile, "Synthetic video", fetch));
+            assert_eq!(one.join().unwrap().unwrap().len(), 1);
+            assert_eq!(two.join().unwrap().unwrap().len(), 1);
+        });
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    }
+
     use super::*;
 
     fn synthetic_alias_index(rows: usize) -> Vec<u8> {
@@ -237,6 +400,55 @@ mod tests {
         }
         encoder.write_all(b"]").unwrap();
         encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn warm_cache_preserves_results_and_invalidates_changed_index() {
+        let profile = tempfile::tempdir().unwrap();
+        let root = profile.path().join("rqbit");
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("rutor.ls");
+        std::fs::write(&path, synthetic_alias_index(1200)).unwrap();
+        let words = tokens("Alpha QA");
+        let expected = search_index(std::fs::File::open(&path).unwrap(), &words).unwrap();
+        assert_eq!(search(profile.path(), "Alpha QA").unwrap(), expected);
+        assert_eq!(search(profile.path(), "ALPHA QA").unwrap(), expected);
+        std::fs::write(&path, synthetic_alias_index(3)).unwrap();
+        assert_eq!(search(profile.path(), "Alpha QA").unwrap().len(), 1);
+    }
+
+    #[test]
+    #[ignore = "synthetic warm-cache benchmark"]
+    fn benchmark_repeat_search_fixture() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.ls");
+        std::fs::write(&path, synthetic_alias_index(30_000)).unwrap();
+        let words = tokens("Alpha QA");
+        let mut baseline = Vec::new();
+        let mut warm = Vec::new();
+        let expected = cached_index_many(&path, &[words.as_slice()]).unwrap();
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            assert_eq!(
+                vec![search_index(std::fs::File::open(&path).unwrap(), &words).unwrap()],
+                expected
+            );
+            baseline.push(start.elapsed().as_micros());
+            let start = std::time::Instant::now();
+            assert_eq!(
+                cached_index_many(&path, &[words.as_slice()]).unwrap(),
+                expected
+            );
+            warm.push(start.elapsed().as_micros());
+        }
+        baseline.sort_unstable();
+        warm.sort_unstable();
+        println!(
+            "repeat search 30000 rows: scan median={} us, warm median={} us, matched results={}",
+            baseline[2],
+            warm[2],
+            expected[0].len()
+        );
     }
 
     #[test]
