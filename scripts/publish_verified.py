@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import tempfile
+import tomllib
 from pathlib import Path
 
 from release_assets import candidate_tree, receipt, verify
@@ -105,7 +106,7 @@ def main():
     for value in (approval["windows_sha256"], approval["appimage_sha256"],
                   approval["qa_sha256"], approval["qa_runtime"]):
         require(bool(re.fullmatch(r"[a-f0-9]{64}", value)), "Invalid acceptance checksum")
-    version = "1.0.2"
+    version = tomllib.loads((ROOT / "desktop-rust/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     # Separate retries are allowed only when the production application and
     # AppImage packaging inputs are unchanged between the accepted source trees.
     allowed = {".github/workflows/release.yml", "packaging/flatpak/build.sh",

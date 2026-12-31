@@ -29,7 +29,7 @@ Pirate Cinema — локальная медиатека и плеер для Win
 
 На Linux проверен режим совместимости XWayland. В нативном Wayland на проверенной конфигурации возможен неверный порядок видеокадров; исправление отложено. Для AppImage используйте актуальные системные декодеры с исправлениями безопасности.
 
-**Flatpak — экспериментальная QA-сборка**, отдельно от стабильных загрузок. GNOME runtime пока не имеет подтверждённых исправлений CVE-2026-125674 и CVE-2026-145196; до обновления используйте только доверенные собственные тестовые файлы в изолированном профиле. [Экспериментальные релизы](https://github.com/cyberboy1999/pirate-cinema/releases) · [Установка и перенос профиля](packaging/flatpak/README.md).
+**Flatpak — экспериментальная QA-сборка**, отдельно от стабильных загрузок. Новая схема сборки использует собственный GStreamer 1.28.10 с исправлениями CVE-2026-125674 и CVE-2026-145196 для медиаконвейера приложения; это не обновляет сам GNOME runtime. До проверки воспроизведения в интерфейсе используйте только доверенные собственные тестовые файлы в изолированном профиле. [Экспериментальные релизы](https://github.com/cyberboy1999/pirate-cinema/releases) · [Установка и перенос профиля](packaging/flatpak/README.md).
 
 ## Состав проекта
 
@@ -148,7 +148,7 @@ Pirate Cinema is a local-first media library and player for Windows and Linux, b
 
 Use media you own and streams you may legally access. Search the local RuTor index or a configured Torznab provider. Descriptions and posters come from public metadata sources. XWayland is the tested Linux compatibility mode. Native Wayland can present frames out of order on the tested configuration; a fix is deferred. Use up-to-date system codecs with security fixes for AppImage.
 
-**Flatpak is an experimental QA build**, separate from stable downloads. The GNOME runtime has not been verified to contain fixes for CVE-2026-125674 and CVE-2026-145196; until the runtime is updated, use only trusted, owned test media in an isolated profile. [Experimental releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Installation and profile transfer](packaging/flatpak/README.md).
+**Flatpak is an experimental QA build**, separate from stable downloads. The new recipe bundles GStreamer 1.28.10 with fixes for CVE-2026-125674 and CVE-2026-145196 in the app media pipeline; it does not upgrade the GNOME runtime itself. Until playback in the GUI is accepted, use only trusted, owned test media in an isolated profile. [Experimental releases](https://github.com/cyberboy1999/pirate-cinema/releases) · [Installation and profile transfer](packaging/flatpak/README.md).
 
 ### Project components
 
