@@ -194,7 +194,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn request(path: &str, query: Option<(&str, &str)>) -> Result<Value, String> {
-    let agent: ureq::Agent = crate::http_agent_config()
+    let agent: ureq::Agent = pirate_cinema_core::http_agent_config()
         .timeout_global(Some(Duration::from_secs(15)))
         .build()
         .into();
@@ -326,7 +326,7 @@ fn validate_media_url(url: &str) -> Result<(), String> {
 
 fn fetch_media(url: &str, range: Option<(u64, u64)>) -> Result<String, String> {
     validate_media_url(url)?;
-    let agent: ureq::Agent = crate::http_agent_config()
+    let agent: ureq::Agent = pirate_cinema_core::http_agent_config()
         .timeout_global(Some(Duration::from_secs(20)))
         .max_redirects(0)
         .build()
