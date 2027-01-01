@@ -65,5 +65,8 @@ required-features = ["desktop"]
 [[example]]
 name = "vpn_torrent_probe"
 required-features = ["desktop"]
+[[example]]
+name = "genre_live_probe"
+
 [patch.crates-io]
 fx-torrent = { path = "patches/fx-torrent" }

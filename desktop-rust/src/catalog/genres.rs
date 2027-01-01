@@ -1,5 +1,5 @@
 //! Public Cinemeta genre shelves, requested only after explicit user selection.
-use super::{agent, encode, json, parse_catalog_item, valid_imdb, Movie, CINEMETA};
+use super::{agent, encode, json_response, parse_catalog_item, valid_imdb, Movie, CINEMETA};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::io::Read;
@@ -169,7 +169,90 @@ pub fn genre_catalog(
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_secs());
-    load_genre_catalog(kind, genre, cache, force, now, |url| json(&agent(), url))
+    load_genre_catalog(kind, genre, cache, force, now, |url| {
+        // Only the explicit hosted package GUI test can substitute a loopback
+        // metadata fixture. No arbitrary host, path, redirect or proxy is permitted.
+        if let Some(port) = hosted_fixture_port()? {
+            let client: ureq::Agent = ureq::Agent::config_builder()
+                .timeout_global(Some(std::time::Duration::from_secs(5)))
+                .proxy(None)
+                .max_redirects(0)
+                .build()
+                .into();
+            let route = url.strip_prefix(CINEMETA).ok_or("Invalid genre route")?;
+            safe_genre_json(&client, &format!("http://127.0.0.1:{port}{route}"))
+        } else {
+            safe_genre_json(&agent(), url)
+        }
+    })
+}
+
+fn safe_genre_json(client: &ureq::Agent, url: &str) -> Result<Value, String> {
+    // Diagnostic output deliberately contains no proxy credentials, client
+    // addresses, URLs, response body, or raw transport error.
+    let response = client
+        .get(url)
+        .header("accept", "application/json")
+        .header("user-agent", "PirateCinema-Rust/0.1.6 (local desktop app)")
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::StatusCode(code) => format!("Cinemeta HTTP {code}"),
+            ureq::Error::Timeout(stage) => format!("Cinemeta timeout ({stage:?})"),
+            ureq::Error::HostNotFound => "Cinemeta DNS error".into(),
+            ureq::Error::Rustls(_) | ureq::Error::Tls(_) => "Cinemeta TLS error".into(),
+            ureq::Error::RedirectFailed | ureq::Error::TooManyRedirects => {
+                "Cinemeta redirect error".into()
+            }
+            ureq::Error::InvalidProxyUrl | ureq::Error::ConnectProxyFailed(_) => {
+                "Cinemeta proxy error".into()
+            }
+            ureq::Error::Io(error) => format!("Cinemeta I/O error ({:?})", error.kind()),
+            ureq::Error::ConnectionFailed => "Cinemeta connection failed".into(),
+            ureq::Error::Protocol(_) => "Cinemeta HTTP protocol error".into(),
+            _ => "Cinemeta transport error".into(),
+        })?;
+    json_response(response).map_err(|_| "Cinemeta invalid JSON or response body".into())
+}
+
+fn hosted_fixture_port() -> Result<Option<u16>, String> {
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+        || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+        || std::env::var("PIRATE_CINEMA_SMOKE_GENRES").as_deref() != Ok("1")
+        || std::env::var_os("PIRATE_CINEMA_DATA_DIR").is_none()
+    {
+        return Ok(None);
+    }
+    std::env::var("PIRATE_CINEMA_SMOKE_GENRES_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .map(Some)
+        .ok_or_else(|| "Missing hosted genre fixture port".into())
+}
+
+/// Cached metadata may be painted independently while an expired entry is
+/// revalidated in a background worker; a fresh entry avoids network entirely.
+pub fn cached_genre_catalog(
+    kind: CatalogKind,
+    genre: &str,
+    cache: Option<&Path>,
+) -> Option<GenreCatalog> {
+    genre_url(kind, genre).ok()?;
+    let path = cache?.join(format!("{}-{}.json", kind.slug(), genre));
+    let entry = read_cache(&path)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let source = if now
+        .checked_sub(entry.fetched_at)
+        .is_some_and(|age| age < CACHE_TTL_SECONDS)
+    {
+        GenreSource::Cached
+    } else {
+        GenreSource::Stale
+    };
+    Some(GenreCatalog {
+        items: entry.items,
+        source,
+    })
 }
 
 fn load_genre_catalog(
@@ -235,6 +318,42 @@ mod tests {
             {"type":kind,"id":"invalid","name":"Unsafe identity"},
             {"type":kind,"id":"tt123","name":"Another","poster":"file:///private.txt"}
         ]})
+    }
+
+    #[test]
+    fn preview_reads_stale_and_fresh_without_network_or_kind_mix() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = Some(temp.path());
+        let stale = load_genre_catalog(CatalogKind::Movie, "Action", cache, false, 1, |_| {
+            Ok(fixture("movie", "tt007"))
+        })
+        .unwrap();
+        let preview = cached_genre_catalog(CatalogKind::Movie, "Action", cache).unwrap();
+        assert_eq!(preview.source, GenreSource::Stale);
+        assert_eq!(preview.items, stale.items);
+        assert!(cached_genre_catalog(CatalogKind::Series, "Action", cache).is_none());
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        load_genre_catalog(CatalogKind::Series, "Drama", cache, false, now, |_| {
+            Ok(fixture("series", "tt008"))
+        })
+        .unwrap();
+        assert_eq!(
+            cached_genre_catalog(CatalogKind::Series, "Drama", cache)
+                .unwrap()
+                .source,
+            GenreSource::Cached
+        );
+        assert_eq!(
+            load_genre_catalog(CatalogKind::Series, "Drama", cache, false, now, |_| panic!(
+                "fresh cache should not fetch"
+            ))
+            .unwrap()
+            .source,
+            GenreSource::Cached
+        );
     }
 
     #[test]

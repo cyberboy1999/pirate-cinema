@@ -32,6 +32,20 @@ pub fn GenreShelf(
         generation: revision().0,
         force: revision().1,
     });
+    let cache_for_preview = cache_dir.clone();
+    let cached = use_resource(move || {
+        let cache_dir = cache_for_preview.clone();
+        async move {
+            let genre = selection()?;
+            tokio::task::spawn_blocking(move || {
+                metadata::cached_genre_catalog(kind, genre, cache_dir.as_deref())
+                    .map(|catalog| (genre, Ok::<_, String>(catalog)))
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+    });
     let catalog = use_resource(move || {
         let cache_dir = cache_dir.clone();
         async move {
@@ -40,7 +54,7 @@ pub fn GenreShelf(
                 generation: revision().0,
                 force: revision().1,
             };
-            // No genre requests at startup. A short debounce coalesces fast changes.
+            // A short debounce coalesces fast changes; both defaults load asynchronously.
             tokio::time::sleep(Duration::from_millis(180)).await;
             let slots = GENRE_WORKERS
                 .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(2)))
@@ -51,18 +65,32 @@ pub fn GenreShelf(
                 metadata::genre_catalog(kind, choice.genre, cache_dir.as_deref(), choice.force)
             })
             .await
-            .unwrap_or_else(|error| Err(error.to_string()));
+            .unwrap_or_else(|error| {
+                Err(if error.is_panic() {
+                    "Cinemeta worker panic".into()
+                } else {
+                    "Cinemeta worker canceled".into()
+                })
+            });
             Some((choice, result))
         }
     });
     let loaded = catalog.read();
     // use_resource can retain its previous value while a new future runs.
     // Never render another genre, even if an old blocked worker finishes late.
-    let result = loaded
+    let actual = loaded
         .as_ref()
         .and_then(Option::as_ref)
         .filter(|(choice, _)| Some(*choice) == selected)
         .map(|(_, result)| result);
+    let preview = cached.read();
+    let result = actual.or_else(|| {
+        preview
+            .as_ref()
+            .and_then(Option::as_ref)
+            .filter(|(genre, _)| selected.is_some_and(|choice| choice.genre == *genre))
+            .map(|(_, result)| result)
+    });
     let heading = match kind {
         CatalogKind::Movie => language.pick("Фильмы по жанрам", "Movies by genre"),
         CatalogKind::Series => language.pick("Сериалы по жанрам", "Series by genre"),
@@ -71,6 +99,9 @@ pub fn GenreShelf(
         Some(Ok(list)) => match list.source {
             GenreSource::Live => "Cinemeta",
             GenreSource::Cached => language.pick("Cinemeta · кеш", "Cinemeta · cache"),
+            GenreSource::Stale if actual.is_none() => {
+                language.pick("Cinemeta · обновление", "Cinemeta · updating")
+            }
             GenreSource::Stale => language.pick("Офлайн-копия Cinemeta", "Offline Cinemeta copy"),
         },
         _ => "Cinemeta",
@@ -84,7 +115,7 @@ pub fn GenreShelf(
                     if selected.is_some() {
                         button {
                             class: "button secondary small",
-                            disabled: result.is_none(),
+                            disabled: actual.is_none(),
                             onclick: move |_| revision.set((revision().0.wrapping_add(1), true)),
                             Icon { name: "refresh", size: 15 }
                             {language.pick("Обновить", "Refresh")}
@@ -113,7 +144,7 @@ pub fn GenreShelf(
             } else {
                 match result {
                     None => rsx! { p { class: "hint", "aria-live": "polite", {language.pick("Загрузка подборки…", "Loading collection…")} } },
-                    Some(Err(_)) => rsx! { p { class: "hint", "aria-live": "polite", {language.pick("Подборка недоступна. Проверьте соединение и нажмите «Обновить».", "Collection unavailable. Check your connection and select Refresh.")} } },
+                    Some(Err(reason)) => rsx! { p { class: "hint", "aria-live": "polite", {language.pick("Подборка недоступна. Нажмите «Обновить».", "Collection unavailable. Select Refresh.")} " ({reason})" } },
                     Some(Ok(list)) => rsx! {
                         div { class: "shelf-rail posters popular-shelf",
                             for movie in &list.items {
@@ -149,8 +180,8 @@ mod tests {
 
     #[component]
     fn GenreTestHome(cache_dir: PathBuf) -> Element {
-        let movie = use_signal(|| None::<&'static str>);
-        let series = use_signal(|| None::<&'static str>);
+        let movie = use_signal(|| Some("Action"));
+        let series = use_signal(|| Some("Drama"));
         rsx! {
             GenreShelf { kind: CatalogKind::Movie, language: Language::Russian, selection: movie, cache_dir: Some(cache_dir.clone()), on_popular: move |_: String| {} }
             GenreShelf { kind: CatalogKind::Series, language: Language::Russian, selection: series, cache_dir: Some(cache_dir), on_popular: move |_: String| {} }
@@ -203,6 +234,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         write_cached(cache.path(), "movie-Action", "Action fixture", "tt101");
         write_cached(cache.path(), "movie-Comedy", "Comedy fixture", "tt102");
+        write_cached(cache.path(), "series-Drama", "Drama fixture", "tt104");
         write_cached(
             cache.path(),
             "series-Reality-TV",
@@ -236,7 +268,7 @@ mod tests {
                 .collect();
             let movie = metadata::genre_options(CatalogKind::Movie);
             let series = metadata::genre_options(CatalogKind::Series);
-            assert_eq!(chips.len(), movie.len() + series.len());
+            assert_eq!(chips.len(), movie.len() + series.len() + 2);
             let action = chips[movie
                 .iter()
                 .position(|genre| genre.name == "Action")
@@ -245,14 +277,16 @@ mod tests {
                 .iter()
                 .position(|genre| genre.name == "Comedy")
                 .unwrap()];
-            let reality = chips[movie.len()
+            // Static chip listeners precede each shelf's dynamic Refresh listener.
+            let reality = chips[1
+                + movie.len()
                 + series
                     .iter()
                     .position(|genre| genre.name == "Reality-TV")
                     .unwrap()];
-            click(&dom, action);
-            // Switch before debounce completes, and choose a series independently.
-            let _ = dom.render_immediate_to_vec();
+            // Both selected defaults load in the background without any network.
+            wait_titles(&mut dom, &["Action fixture", "Drama fixture"]).await;
+            // Switch independently, retaining the already rendered other shelf.
             click(&dom, comedy);
             click(&dom, reality);
             let loaded = wait_titles(&mut dom, &["Comedy fixture", "Reality fixture"]).await;

@@ -51,6 +51,7 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
       - run: python3 -m unittest discover -s tests -p test_smoke_owned_fixture.py
       - run: python3 -m unittest discover -s tests -p test_smoke_upgrade_profile.py
+      - run: python3 -m unittest discover -s tests -p test_smoke_genre_fixture.py
       - run: python3 -m unittest discover -s tests -p test_linux_package_smoke.py
 
   windows-ffmpeg:

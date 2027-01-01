@@ -514,8 +514,8 @@ fn App() -> Element {
     let mut busy = use_signal(|| false);
     let mut metadata_status = use_signal(String::new);
     // Retain selected genres when a Home title opens Search and the user returns.
-    let movie_genre = use_signal(|| None::<&'static str>);
-    let series_genre = use_signal(|| None::<&'static str>);
+    let movie_genre = use_signal(|| Some("Action"));
+    let series_genre = use_signal(|| Some("Drama"));
     let mut add_already_exists = use_signal(|| None::<bool>);
     let mut pending_duplicate = use_signal(|| None::<(SearchResult, bool)>);
     let mut pending_playback = use_signal(|| None::<PendingPlayback>);
@@ -2411,6 +2411,48 @@ async fn smoke_owned_playback() {
     }
 }
 
+async fn smoke_genre_home() {
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+        || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+        || std::env::var("PIRATE_CINEMA_SMOKE_GENRES").as_deref() != Ok("1")
+        || std::env::var_os("PIRATE_CINEMA_DATA_DIR").is_none()
+    {
+        return;
+    }
+    let mut eval = document::eval(include_str!("smoke_genre_home.js"));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(110);
+    loop {
+        match tokio::time::timeout_at(deadline, eval.recv::<String>()).await {
+            Ok(Ok(event)) => match event.as_str() {
+                "genres_home_visible"
+                | "genres_stale_preview"
+                | "genres_defaults_loaded"
+                | "genres_movie_loaded"
+                | "genres_series_loaded"
+                | "genres_scroll_verified"
+                | "genres_switch_verified"
+                | "genres_return_verified" => smoke_trace(&event),
+                "genres_passed"
+                | "genres_failed_home"
+                | "genres_failed_defaults"
+                | "genres_failed_movie"
+                | "genres_failed_series"
+                | "genres_failed_scroll"
+                | "genres_failed_switch"
+                | "genres_failed_return" => {
+                    smoke_trace(&event);
+                    return;
+                }
+                _ => {}
+            },
+            _ => {
+                smoke_trace("genres_failed_timeout");
+                return;
+            }
+        }
+    }
+}
+
 async fn smoke_ready() {
     if std::env::var_os("PIRATE_CINEMA_SMOKE_TRACE").is_none() {
         return;
@@ -2426,6 +2468,7 @@ async fn smoke_ready() {
             Ok(Ok(true))
         ) {
             smoke_trace("ui_ready");
+            smoke_genre_home().await;
             smoke_owned_playback().await;
             return;
         }

@@ -5,7 +5,8 @@ use std::time::Duration;
 
 mod genres;
 pub use genres::{
-    genre_catalog, genre_options, CatalogKind, GenreCatalog, GenreOption, GenreSource,
+    cached_genre_catalog, genre_catalog, genre_options, CatalogKind, GenreCatalog, GenreOption,
+    GenreSource,
 };
 
 const CINEMETA: &str = "https://v3-cinemeta.strem.io";
@@ -51,13 +52,17 @@ fn agent_with_timeout(timeout: Duration) -> ureq::Agent {
 }
 
 pub(crate) fn json(agent: &ureq::Agent, url: &str) -> Result<Value, String> {
-    const MAX_METADATA_JSON_BYTES: usize = 4 * 1024 * 1024;
-    let mut response = agent
+    let response = agent
         .get(url)
         .header("accept", "application/json")
         .header("user-agent", "PirateCinema-Rust/0.1.6 (local desktop app)")
         .call()
         .map_err(|error| error.to_string())?;
+    json_response(response)
+}
+
+fn json_response(mut response: ureq::http::Response<ureq::Body>) -> Result<Value, String> {
+    const MAX_METADATA_JSON_BYTES: usize = 4 * 1024 * 1024;
     let mut bytes = Vec::new();
     let read_error = response
         .body_mut()

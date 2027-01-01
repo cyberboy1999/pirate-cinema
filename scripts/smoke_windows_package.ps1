@@ -31,6 +31,7 @@ $upgradeScript = Join-Path $PSScriptRoot 'smoke_upgrade_profile.py'
 $python = (Get-Command python -ErrorAction Stop).Source
 $fixture = Join-Path $root 'owned-fixture.mp4'
 $seed = $null
+$genreSeed = $null
 $process = $null
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 
@@ -144,6 +145,52 @@ function Invoke-PlaybackSmoke([string]$mode, [int]$resumePosition) {
     Write-Output "--- $mode application lifecycle ---"
     Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
 }
+function Invoke-GenreSmoke {
+    # Separate clean profile and verified exact candidate binary. No media or
+    # real external genre endpoints are used; only the fixed loopback fixture.
+    $genreProfile = Join-Path $root 'genre-profile'
+    New-Item -ItemType Directory -Path $genreProfile -ErrorAction Stop | Out-Null
+    $env:PIRATE_CINEMA_DATA_DIR = $genreProfile
+    $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root 'webview2-genres'
+    $env:PIRATE_CINEMA_SMOKE_TRACE = Join-Path $root 'lifecycle-genres.log'
+    [IO.File]::WriteAllText($env:PIRATE_CINEMA_SMOKE_TRACE, '')
+    [IO.File]::WriteAllText((Join-Path $genreProfile 'settings.json'), '{"onboarding_complete":true,"close_to_tray":false,"language":"en","cover_mode":"generated"}')
+    Remove-Item -LiteralPath 'Env:\PIRATE_CINEMA_SMOKE_PLAYBACK' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'Env:\PIRATE_CINEMA_SMOKE_RESUME' -ErrorAction SilentlyContinue
+    $fixtureScript = Join-Path $PSScriptRoot 'smoke_genre_fixture.py'
+    $script:genreSeed = Start-Process -FilePath $python -ArgumentList @('-u', ('"' + $fixtureScript + '"'), 'serve', ('"' + $genreProfile + '"')) -WindowStyle Hidden -PassThru
+    $portFile = Join-Path $genreProfile 'genre-fixture.port'
+    $deadline = (Get-Date).AddSeconds(15)
+    while (-not (Test-Path -LiteralPath $portFile)) {
+        $genreSeed.Refresh()
+        if ($genreSeed.HasExited -or (Get-Date) -ge $deadline) { throw 'Genre fixture failed to start' }
+        Start-Sleep -Milliseconds 250
+    }
+    $env:PIRATE_CINEMA_SMOKE_GENRES_PORT = (Get-Content -LiteralPath $portFile -Raw).Trim()
+    $env:PIRATE_CINEMA_SMOKE_GENRES = '1'
+    $script:process = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
+    $deadline = (Get-Date).AddSeconds(130)
+    do {
+        Start-Sleep -Milliseconds 500
+        $process.Refresh()
+        if ($process.HasExited) { throw 'Genre GUI exited early' }
+        $markers = Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
+        if ($markers -match '^genres_failed_') { throw "Genre GUI failed: $($markers -match '^genres_failed_')" }
+    } until (($markers -contains 'genres_passed') -or (Get-Date) -ge $deadline)
+    foreach ($marker in @('ui_ready','genres_home_visible','genres_stale_preview','genres_defaults_loaded','genres_movie_loaded','genres_series_loaded','genres_scroll_verified','genres_switch_verified','genres_return_verified','genres_passed')) {
+        if ($markers -notcontains $marker) { throw "Missing genre marker: $marker" }
+    }
+    if ($process.MainWindowHandle -eq 0 -or -not $process.CloseMainWindow() -or -not $process.WaitForExit(20000) -or $process.ExitCode -ne 0) { throw 'Genre GUI did not close normally' }
+    $markers = Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
+    foreach ($marker in @('close_requested','progress_flushed','shutdown_worker_finished','close_enqueued')) {
+        if ($markers -notcontains $marker) { throw "Missing genre lifecycle marker: $marker" }
+    }
+    Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
+    & $python -B $fixtureScript verify $genreProfile
+    if ($LASTEXITCODE -ne 0) { throw 'Unexpected genre network/cache behavior' }
+    Write-Output 'PASS: exact installed GUI genres default, Sci-Fi, Reality-TV, horizontal scroll, stale rejection, home return and normal close.'
+}
+
 try {
     Install-Package $PreviousInstaller '1.0.3'
     $stableExeHash = (Get-FileHash -LiteralPath $exe).Hash
@@ -176,6 +223,8 @@ try {
     Invoke-PlaybackSmoke 'resume' ([int]$saved)
     & $python -B $seedScript verify $profile resume
     if ($LASTEXITCODE -ne 0) { throw 'Resumed playback history check failed' }
+    Stop-OwnedSeeder
+    Invoke-GenreSmoke
 } finally {
     Write-Output '--- application lifecycle ---'
     if ($env:PIRATE_CINEMA_SMOKE_TRACE -and (Test-Path -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE)) {
@@ -183,7 +232,8 @@ try {
     }
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     Stop-OwnedSeeder
-    foreach ($name in @('PIRATE_CINEMA_DATA_DIR','WEBVIEW2_USER_DATA_FOLDER','PIRATE_CINEMA_SMOKE_TRACE','PIRATE_CINEMA_SMOKE_PLAYBACK','PIRATE_CINEMA_SMOKE_RESUME')) {
+    if ($genreSeed -and -not $genreSeed.HasExited) { Stop-Process -Id $genreSeed.Id -Force -ErrorAction SilentlyContinue }
+    foreach ($name in @('PIRATE_CINEMA_DATA_DIR','WEBVIEW2_USER_DATA_FOLDER','PIRATE_CINEMA_SMOKE_TRACE','PIRATE_CINEMA_SMOKE_PLAYBACK','PIRATE_CINEMA_SMOKE_RESUME','PIRATE_CINEMA_SMOKE_GENRES','PIRATE_CINEMA_SMOKE_GENRES_PORT')) {
         Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue
     }
 }
