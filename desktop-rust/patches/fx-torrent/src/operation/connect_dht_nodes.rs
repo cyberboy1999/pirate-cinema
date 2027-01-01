@@ -75,6 +75,32 @@ impl DhtNodesOperation {
             nodes.len()
         );
         self.in_flight = Some(Box::pin(async move {
+            if dht.uses_socks5() {
+                // Metadata may contain arbitrary DNS names. Strict mode must never invoke lookup_host.
+                // Bound concurrent proxy associations and ignore excess untrusted bootstrap entries.
+                use futures::StreamExt;
+                let mut pending = futures::stream::iter(nodes.into_iter().take(32).map(|node| {
+                    let dht = dht.clone();
+                    async move {
+                        match node.socket_addr() {
+                            Ok(addr) => dht.ping(addr).await,
+                            Err(_) => dht.ping_hostname(&node.host, node.port).await,
+                        }
+                    }
+                }))
+                .buffer_unordered(8);
+                let mut pinged_nodes = 0;
+                while let Some(result) = pending.next().await {
+                    if result.is_ok() {
+                        pinged_nodes += 1;
+                    }
+                }
+                debug!(
+                    "Torrent {} pinged a total of {} DHT nodes through SOCKS5",
+                    handle, pinged_nodes
+                );
+                return;
+            }
             let mut futures: Vec<_> = vec![];
             for node in nodes.iter() {
                 // try to parse the host of the node as an IP address

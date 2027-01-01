@@ -19,6 +19,7 @@ use crate::dht::{
 };
 use crate::dht::{DhtNodeHandler, QueryResult};
 use crate::metrics::Metric;
+use crate::proxy_transport::{Socks5Destination, Socks5Endpoint, Socks5Udp};
 use crate::{bencode, InfoHash, Sha1Hash};
 use derive_more::Display;
 use ed25519::SignatureBytes;
@@ -52,6 +53,116 @@ const BOOTSTRAP_INTERVAL: Duration = Duration::from_secs(2);
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 5);
 const TICK_INTERVAL: Duration = Duration::from_secs(1);
 const DEFAULT_BUCKET_SIZE: usize = 8;
+const SOCKS_BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The selected UDP transport never falls back from SOCKS to a raw socket.
+#[derive(Debug)]
+pub(crate) enum DhtTransport {
+    Direct(Arc<UdpSocket>),
+    Socks(Socks5Udp),
+}
+
+impl From<Arc<UdpSocket>> for DhtTransport {
+    fn from(socket: Arc<UdpSocket>) -> Self {
+        Self::Direct(socket)
+    }
+}
+
+impl DhtTransport {
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        match self {
+            Self::Direct(socket) => socket.local_addr(),
+            Self::Socks(socket) => socket.local_addr(),
+        }
+    }
+
+    async fn send_to(&self, bytes: &[u8], addr: &SocketAddr) -> io::Result<usize> {
+        match self {
+            Self::Direct(socket) => socket.send_to(bytes, addr).await,
+            Self::Socks(socket) => {
+                socket
+                    .send_to(bytes, Socks5Destination::Socket(*addr))
+                    .await
+            }
+        }
+    }
+
+    async fn recv_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        match self {
+            Self::Direct(socket) => socket.recv_from(buffer).await,
+            Self::Socks(socket) => match socket.recv_from(buffer).await? {
+                (len, Socks5Destination::Socket(addr)) => Ok((len, addr)),
+                // The routing table requires numeric peer addresses. Never resolve a relay reply locally.
+                (_, Socks5Destination::Domain(_, _)) => Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "DHT relay response must identify a numeric source",
+                )),
+            },
+        }
+    }
+
+    fn is_socks(&self) -> bool {
+        matches!(self, Self::Socks(_))
+    }
+
+    fn is_closed(&self) -> bool {
+        matches!(self, Self::Socks(socket) if socket.is_closed())
+    }
+}
+
+/// Resolve a hostname without DNS by sending a read-only DHT ping via a
+/// dedicated SOCKS UDP association. Only a verified numeric reply is accepted.
+async fn proxied_dht_ping(
+    endpoint: Socks5Endpoint,
+    host: &str,
+    port: u16,
+    id: NodeId,
+) -> Result<NodeKey> {
+    timeout(SOCKS_BOOTSTRAP_TIMEOUT, async {
+        let socket = Socks5Udp::associate(endpoint, SOCKS_BOOTSTRAP_TIMEOUT).await?;
+        let transaction_id = TransactionId::from(rand::random::<[u8; 8]>().to_vec());
+        let message = Message::builder()
+            .transaction_id(transaction_id.clone())
+            .read_only(true)
+            .payload(MessagePayload::Query(QueryMessage::Ping {
+                request: PingMessage { id },
+            }))
+            .build()?;
+        let bytes = bencode::to_bytes(&message)?;
+        socket
+            .send_to(&bytes, Socks5Destination::Domain(host.to_owned(), port))
+            .await?;
+        let mut buffer = vec![0; MAX_PACKET_SIZE];
+        loop {
+            let (len, source) = socket.recv_from(&mut buffer).await?;
+            let Socks5Destination::Socket(addr) = source else {
+                continue;
+            };
+            if addr.port() != port || addr.ip().is_unspecified() {
+                continue;
+            }
+            let Ok(reply) = bencode::from_bytes::<Message>(&buffer[..len]) else {
+                continue;
+            };
+            if reply.transaction_id != transaction_id || reply.read_only {
+                continue;
+            }
+            if let MessagePayload::Response(payload) = reply.payload {
+                if let ResponseMessage::Ping { response } = payload.parse("ping")? {
+                    if !response.id.verify_id(&addr.ip()) {
+                        return Err(Error::InvalidNodeId);
+                    }
+                    return Ok(NodeKey {
+                        id: response.id,
+                        addr,
+                    });
+                }
+            }
+        }
+    })
+    .await
+    .map_err(|_| Error::Timeout)?
+}
 
 #[derive(Debug)]
 pub enum DhtEvent {
@@ -76,6 +187,7 @@ pub enum DhtEvent {
 pub struct DhtTracker {
     addr: SocketAddr,
     mode: Mode,
+    socks5: Option<Socks5Endpoint>,
     metrics: DhtMetrics,
     pub(crate) sender: ChannelSender<TrackerCommand>,
     callbacks: MultiThreadedCallback<DhtEvent>,
@@ -91,7 +203,15 @@ impl DhtTracker {
     /// Create a new node with the given ID.
     /// This function allows creating a server with a specific node id.
     pub async fn new(config: Config) -> Result<Self> {
-        let socket = Arc::new(Self::bind_socket().await?);
+        let socket = DhtTransport::Direct(Arc::new(Self::bind_socket().await?));
+        Self::with_transport(config, socket, None).await
+    }
+
+    async fn with_transport(
+        config: Config,
+        socket: DhtTransport,
+        socks5: Option<Socks5Endpoint>,
+    ) -> Result<Self> {
         let socket_addr = socket.local_addr()?;
         let (command_sender, command_receiver) = channel!(256);
         let item_signature = match config.item_signature {
@@ -134,6 +254,7 @@ impl DhtTracker {
         Ok(Self {
             addr: socket_addr,
             mode: config.mode,
+            socks5,
             metrics,
             sender: command_sender,
             callbacks,
@@ -168,6 +289,22 @@ impl DhtTracker {
     /// Returns the mode of the DHT node.
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    pub fn uses_socks5(&self) -> bool {
+        self.socks5.is_some()
+    }
+
+    /// A metadata hostname must be sent to SOCKS in strict mode, never to the OS resolver.
+    pub async fn ping_hostname(&self, host: &str, port: u16) -> Result<NodeKey> {
+        let endpoint = self.socks5.ok_or(Error::Unsupported)?;
+        if self.is_closed() {
+            return Err(Error::Closed);
+        }
+        let id = self.id().await?;
+        let node = proxied_dht_ping(endpoint, host, port, id).await?;
+        // Confirm on the main association so its own routing table observes the node.
+        self.ping(node.addr).await
     }
 
     /// Get the number of nodes within the routing table.
@@ -1089,6 +1226,7 @@ impl Clone for DhtTracker {
         Self {
             addr: self.addr.clone(),
             mode: self.mode,
+            socks5: self.socks5,
             metrics: self.metrics.clone(),
             sender: self.sender.clone(),
             callbacks: self.callbacks.clone(),
@@ -1101,6 +1239,7 @@ impl Clone for DhtTracker {
 pub struct DhtTrackerBuilder {
     id: Option<NodeId>,
     mode: Option<Mode>,
+    socks5: Option<Socks5Endpoint>,
     public_ip: Option<IpAddr>,
     routing_nodes: HashSet<SocketAddr>,
     routing_node_urls: Vec<String>,
@@ -1126,6 +1265,12 @@ impl DhtTrackerBuilder {
     /// Set the mode of the DHT node.
     pub fn mode(&mut self, mode: Mode) -> &mut Self {
         self.mode = Some(mode);
+        self
+    }
+
+    /// Explicit local SOCKS5 transport. This forces read-only DHT and disables indexing.
+    pub fn socks5(&mut self, endpoint: Socks5Endpoint) -> &mut Self {
+        self.socks5 = Some(endpoint);
         self
     }
 
@@ -1208,16 +1353,76 @@ impl DhtTrackerBuilder {
                 .map(|e| NodeId::from_ip(&e))
                 .unwrap_or(defaults.id)
         });
-        let mode = self.mode.take().unwrap_or(defaults.mode);
+        let socks5 = self.socks5;
+        let mode = if socks5.is_some() {
+            Mode::Client
+        } else {
+            self.mode.take().unwrap_or(defaults.mode)
+        };
         let max_torrents = self.max_torrents.unwrap_or(defaults.max_torrents);
         let info_hash_indexing_enabled = self
             .enable_indexing
-            .unwrap_or(defaults.info_hash_indexing_enabled);
+            .unwrap_or(defaults.info_hash_indexing_enabled)
+            && socks5.is_none();
         let info_hash_indexing_interval = self
             .indexing_interval
             .unwrap_or(defaults.info_hash_indexing_interval);
         let item_signature = self.verifier.take();
         let mut routing_nodes = std::mem::take(&mut self.routing_nodes);
+
+        if let Some(endpoint) = socks5 {
+            // Establish the main association first; failure is an error, never a direct fallback.
+            let socket =
+                DhtTransport::Socks(Socks5Udp::associate(endpoint, SOCKS_BOOTSTRAP_TIMEOUT).await?);
+            let configured_hosts = !self.routing_node_urls.is_empty();
+            let destinations: Vec<_> = self
+                .routing_node_urls
+                .drain(..)
+                .filter_map(Self::strict_destination)
+                .collect();
+            let mut hosts = Vec::new();
+            for destination in destinations {
+                match destination {
+                    Socks5Destination::Socket(addr) => {
+                        routing_nodes.insert(addr);
+                    }
+                    Socks5Destination::Domain(host, port) => hosts.push((host, port)),
+                }
+            }
+            let mut resolved =
+                futures::stream::iter(hosts.into_iter().map(|(host, port)| async move {
+                    proxied_dht_ping(endpoint, &host, port, id).await
+                }))
+                .buffer_unordered(8);
+            while let Some(result) = resolved.next().await {
+                if let Ok(node) = result {
+                    routing_nodes.insert(node.addr);
+                }
+            }
+            if configured_hosts && routing_nodes.is_empty() {
+                return Err(Error::Io(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "SOCKS5 DHT bootstrap did not return a verified numeric node",
+                )));
+            }
+            if socket.is_closed() {
+                return Err(Error::Closed);
+            }
+            return DhtTracker::with_transport(
+                Config {
+                    id,
+                    mode,
+                    max_torrents,
+                    info_hash_indexing_enabled,
+                    info_hash_indexing_interval,
+                    item_signature,
+                    routing_nodes: routing_nodes.into_iter().collect(),
+                },
+                socket,
+                Some(endpoint),
+            )
+            .await;
+        }
 
         // A tunnel's slow or unreachable DNS answer must not discard faster
         // bootstrap nodes. Resolve independently through the system resolver,
@@ -1255,6 +1460,34 @@ impl DhtTrackerBuilder {
             routing_nodes: routing_nodes.into_iter().collect::<Vec<_>>(),
         })
         .await
+    }
+
+    fn strict_destination(value: String) -> Option<Socks5Destination> {
+        if let Ok(addr) = value.parse::<SocketAddr>() {
+            return Some(Socks5Destination::Socket(addr));
+        }
+        let (host, port) = if let Ok(url) = Url::parse(&value) {
+            if let Some(host) = url.host_str() {
+                (
+                    host.trim_matches(['[', ']']).to_owned(),
+                    url.port().unwrap_or(80),
+                )
+            } else {
+                let (host, port) = value.rsplit_once(':')?;
+                (host.to_owned(), port.parse().ok()?)
+            }
+        } else {
+            let (host, port) = value.rsplit_once(':')?;
+            (host.to_owned(), port.parse().ok()?)
+        };
+        if port == 0 || host.is_empty() {
+            return None;
+        }
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            Some(Socks5Destination::Socket(SocketAddr::new(ip, port)))
+        } else {
+            Some(Socks5Destination::Domain(host, port))
+        }
     }
 
     fn host<S: AsRef<str>>(url: S) -> Option<String> {
@@ -1410,7 +1643,7 @@ pub(crate) struct TrackerContext {
     /// The current transaction ID of the node server
     transaction_id: u32,
     /// The underlying socket used by the server
-    socket: Arc<UdpSocket>,
+    socket: Arc<DhtTransport>,
     /// The address on which the server is listening
     pub(crate) socket_addr: SocketAddr,
     /// The routing table of the node server
@@ -1438,13 +1671,14 @@ pub(crate) struct TrackerContext {
 impl TrackerContext {
     pub(crate) fn new(
         id: NodeId,
-        socket: Arc<UdpSocket>,
+        socket: impl Into<DhtTransport>,
         socket_addr: SocketAddr,
         mode: Mode,
         info_hash_indexing_enabled: bool,
         item_verifier: ItemSignature,
         max_torrents: usize,
     ) -> Self {
+        let socket = Arc::new(socket.into());
         let (sender, receiver) = unbounded_channel();
         let cancellation_token = CancellationToken::new();
         let metrics = DhtMetrics::new();
@@ -1540,6 +1774,19 @@ impl TrackerContext {
                 addr,
             } => {
                 self.metrics.bytes_in.inc_by(message_len as u64);
+                if self.socket.is_socks() {
+                    // A client-only relay must not learn routes or external IPs from
+                    // unsolicited queries or replies that do not match an outstanding request.
+                    let key = TransactionKey {
+                        id: message.transaction_id.clone(),
+                        addr,
+                    };
+                    if matches!(&message.payload, MessagePayload::Query(_))
+                        || !self.pending_requests.contains_key(&key)
+                    {
+                        return;
+                    }
+                }
                 observer.observe(addr, message.ip.as_ref(), &self).await;
                 if let Err(e) = self.on_incoming_message(message, addr, traversal).await {
                     debug!(
@@ -1593,6 +1840,10 @@ impl TrackerContext {
         // check the type of the message
         match message.payload {
             MessagePayload::Query(query) => {
+                // Strict SOCKS is read-only and never serves unsolicited incoming queries.
+                if self.socket.is_socks() {
+                    return Ok(());
+                }
                 self.on_incoming_query(transaction_id, query, &addr).await?
             }
             MessagePayload::Response(response_payload) => {
@@ -3094,7 +3345,7 @@ enum ReaderMessage {
 #[derive(Debug, Display)]
 #[display("DHT node reader [{}]", addr_port)]
 struct NodeReader {
-    socket: Arc<UdpSocket>,
+    socket: Arc<DhtTransport>,
     addr_port: u16,
     sender: UnboundedSender<ReaderMessage>,
     cancellation_token: CancellationToken,
@@ -3108,10 +3359,17 @@ impl NodeReader {
             let mut buffer = [0u8; MAX_PACKET_SIZE];
             select! {
                 _ = self.cancellation_token.cancelled() => break,
-                Ok((len, addr)) = self.socket.recv_from(&mut buffer) => {
-                    if let Err(e) = self.handle_incoming_message(&buffer[0..len], addr).await {
-                        let _ = self.sender.send(ReaderMessage::Error { error: e, payload_len: len, addr });
+                result = self.socket.recv_from(&mut buffer) => match result {
+                    Ok((len, addr)) => {
+                        if let Err(e) = self.handle_incoming_message(&buffer[0..len], addr).await {
+                            let _ = self.sender.send(ReaderMessage::Error { error: e, payload_len: len, addr });
+                        }
                     }
+                    Err(_) if self.socket.is_closed() => {
+                        self.cancellation_token.cancel();
+                        break;
+                    }
+                    Err(_) => time::sleep(Duration::from_millis(20)).await,
                 },
             }
         }
@@ -3471,6 +3729,7 @@ mod tests {
             let tracker = DhtTracker {
                 addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 7890)),
                 mode: Mode::Server,
+                socks5: None,
                 metrics: Default::default(),
                 sender: sender.clone(),
                 callbacks: MultiThreadedCallback::new(),
@@ -4229,5 +4488,222 @@ mod tests {
             .announce_peer_to(info_hash, peer_port, is_seed, &target_key)
             .await
             .expect("expected the peer to have been announced");
+    }
+}
+
+#[cfg(test)]
+mod strict_socks_tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    /// Local relay evaluates real DHT requests but never forwards outside the fixture.
+    async fn relay_fixture(
+        node: SocketAddr,
+        shutdown: CancellationToken,
+    ) -> (Socks5Endpoint, UnboundedReceiver<(bool, String, bool)>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = Socks5Endpoint::new(listener.local_addr().unwrap()).unwrap();
+        let (seen, receiver) = unbounded_channel();
+        let id = NodeId::from_ip(&node.ip());
+        tokio::spawn(async move {
+            loop {
+                let (mut control, _) = select! {
+                    _ = shutdown.cancelled() => break,
+                    result = listener.accept() => result.unwrap(),
+                };
+                let shutdown = shutdown.clone();
+                let seen = seen.clone();
+                tokio::spawn(async move {
+                    let mut greeting = [0; 3];
+                    control.read_exact(&mut greeting).await.unwrap();
+                    assert_eq!(greeting, [5, 1, 0]);
+                    control.write_all(&[5, 0]).await.unwrap();
+                    let mut request = [0; 10];
+                    control.read_exact(&mut request).await.unwrap();
+                    assert_eq!(&request[..4], &[5, 3, 0, 1]);
+                    let relay = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+                    let port = relay.local_addr().unwrap().port().to_be_bytes();
+                    control
+                        .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, port[0], port[1]])
+                        .await
+                        .unwrap();
+                    let mut buffer = vec![0; MAX_PACKET_SIZE];
+                    let mut control_byte = [0];
+                    loop {
+                        let (len, client) = select! {
+                            _ = shutdown.cancelled() => break,
+                            _ = control.read(&mut control_byte) => break,
+                            result = relay.recv_from(&mut buffer) => result.unwrap(),
+                        };
+                        assert_eq!(&buffer[..3], &[0, 0, 0]);
+                        let (domain, offset) = match buffer[3] {
+                            1 => {
+                                assert_eq!(&buffer[4..8], &[127, 0, 0, 1]);
+                                (false, 10)
+                            }
+                            3 => {
+                                let end = 5 + buffer[4] as usize;
+                                assert_eq!(&buffer[5..end], b"owned-dht.invalid");
+                                (true, end + 2)
+                            }
+                            other => panic!("unexpected SOCKS address type {other}"),
+                        };
+                        assert_eq!(
+                            u16::from_be_bytes(buffer[offset - 2..offset].try_into().unwrap()),
+                            node.port()
+                        );
+                        let message = bencode::from_bytes::<Message>(&buffer[offset..len]).unwrap();
+                        let MessagePayload::Query(query) = message.payload else {
+                            panic!("unexpected DHT reply")
+                        };
+                        let name = query.name().to_owned();
+                        seen.send((domain, name, message.read_only)).unwrap();
+                        let response = match query {
+                            QueryMessage::Ping { .. } => ResponseMessage::Ping {
+                                response: PingMessage { id },
+                            },
+                            QueryMessage::FindNode { .. } => ResponseMessage::FindNode {
+                                response: FindNodeResponse {
+                                    id,
+                                    nodes: Default::default(),
+                                    nodes6: Default::default(),
+                                    token: None,
+                                },
+                            },
+                            QueryMessage::GetPeers { .. } => ResponseMessage::GetPeers {
+                                response: GetPeersResponse {
+                                    id,
+                                    name: None,
+                                    token: None,
+                                    values: vec![node.into()],
+                                    nodes: Default::default(),
+                                    nodes6: Default::default(),
+                                    downloaders: None,
+                                    seeds: None,
+                                },
+                            },
+                            _ => continue,
+                        };
+                        let response = Message::builder()
+                            .transaction_id(message.transaction_id)
+                            .payload(MessagePayload::Response(ResponsePayload::Message(response)))
+                            .build()
+                            .unwrap();
+                        let port = node.port().to_be_bytes();
+                        let mut packet = vec![0, 0, 0, 1, 127, 0, 0, 1, port[0], port[1]];
+                        packet.extend_from_slice(&bencode::to_bytes(&response).unwrap());
+                        relay.send_to(&packet, client).await.unwrap();
+                    }
+                });
+            }
+        });
+        (endpoint, receiver)
+    }
+
+    #[tokio::test]
+    async fn strict_socks_dht_bootstrap_and_metadata_hostname_use_relay_only() {
+        // If a raw UDP socket regresses, it hits this owned trap instead of the relay.
+        let direct_trap = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = direct_trap.local_addr().unwrap();
+        let shutdown = CancellationToken::new();
+        let (endpoint, mut seen) = relay_fixture(addr, shutdown.clone()).await;
+        let dht = DhtTracker::builder()
+            .socks5(endpoint)
+            .mode(Mode::Server)
+            .enable_indexing(true)
+            .routing_node_url(format!("owned-dht.invalid:{}", addr.port()))
+            .build()
+            .await
+            .unwrap();
+        assert_eq!(dht.mode(), Mode::Client);
+        assert!(dht.uses_socks5() && dht.addr().ip().is_loopback());
+        let first = timeout(Duration::from_secs(2), seen.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first, (true, "ping".into(), true));
+        let node = timeout(
+            Duration::from_secs(5),
+            dht.ping_hostname("owned-dht.invalid", addr.port()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(node.addr, addr);
+        let mut metadata_ping = false;
+        let mut numeric_ping = false;
+        while !(metadata_ping && numeric_ping) {
+            let (domain, query, read_only) = timeout(Duration::from_secs(2), seen.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(read_only);
+            if query == "ping" {
+                if domain {
+                    metadata_ping = true;
+                } else {
+                    numeric_ping = true;
+                }
+            }
+        }
+        assert_eq!(dht.ping(addr).await.unwrap().addr, addr);
+        let synthetic_hash = "0123456789012345678901234567890123456789"
+            .parse::<InfoHash>()
+            .unwrap();
+        let peers = dht
+            .get_peers_from(&synthetic_hash, &node, 0, Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(peers, vec![addr]);
+        let mut bytes = [0; 4096];
+        assert!(timeout(
+            Duration::from_millis(100),
+            direct_trap.recv_from(&mut bytes)
+        )
+        .await
+        .is_err());
+        shutdown.cancel();
+        timeout(Duration::from_secs(2), async {
+            while !dht.is_closed() {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(dht.ping(addr).await.is_err());
+        assert!(timeout(
+            Duration::from_millis(100),
+            direct_trap.recv_from(&mut bytes)
+        )
+        .await
+        .is_err());
+    }
+
+    #[tokio::test]
+    async fn strict_socks_dht_associate_failure_does_not_bind_direct() {
+        let trap = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = Socks5Endpoint::new(listener.local_addr().unwrap()).unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut greeting = [0; 3];
+            stream.read_exact(&mut greeting).await.unwrap();
+            stream.write_all(&[5, 0xff]).await.unwrap();
+        });
+        let result = DhtTracker::builder()
+            .socks5(endpoint)
+            .routing_node(trap.local_addr().unwrap())
+            .build()
+            .await;
+        assert!(result.is_err());
+        let mut bytes = [0; 4096];
+        assert!(
+            timeout(Duration::from_millis(100), trap.recv_from(&mut bytes))
+                .await
+                .is_err()
+        );
     }
 }
