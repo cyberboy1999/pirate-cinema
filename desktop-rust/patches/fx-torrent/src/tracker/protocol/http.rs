@@ -1,3 +1,4 @@
+use crate::proxy_transport::Socks5Endpoint;
 use crate::tracker::{
     AnnounceEvent, Announcement, AnnouncementResponse, ConnectionMetrics, Result, ScrapeResult,
     TrackerError, TrackerHandle,
@@ -9,7 +10,7 @@ use itertools::Itertools;
 use log::{debug, trace};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use reqwest::redirect::Policy;
-use reqwest::{Client, Error, Response, StatusCode};
+use reqwest::{Client, Error, Proxy, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::io;
@@ -31,6 +32,21 @@ const URL_ENCODE_RESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~')
     .remove(b'.');
 
+/// Strict SOCKS5 must not use a local DNS resolver, including if a request
+/// is redirected. The configured proxy is already a numeric loopback address.
+struct NoLocalDns;
+impl reqwest::dns::Resolve for NoLocalDns {
+    fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "local DNS disabled in strict SOCKS mode",
+            )
+            .into())
+        })
+    }
+}
+
 /// The HTTP/HTTPS tracker connection protocol implementation.
 #[derive(Debug, Display)]
 #[display("{} ({})", handle, url)]
@@ -50,6 +66,15 @@ impl HttpClient {
     /// trip and permanently dropped trackers that were briefly unreachable
     /// during VPN reconnects. The real announce is the reachability check.
     pub async fn new(handle: TrackerHandle, url: Url, timeout: Duration) -> Result<Self> {
+        Self::new_with_proxy(handle, url, timeout, None).await
+    }
+
+    pub async fn new_with_proxy(
+        handle: TrackerHandle,
+        url: Url,
+        timeout: Duration,
+        proxy: Option<Socks5Endpoint>,
+    ) -> Result<Self> {
         let loopback = url.host_str().is_some_and(|host| {
             host.eq_ignore_ascii_case("localhost")
                 || host
@@ -60,7 +85,14 @@ impl HttpClient {
         let mut builder = Client::builder()
             .redirect(Policy::limited(3))
             .timeout(timeout);
-        if loopback {
+        if let Some(endpoint) = proxy {
+            // socks5h delegates lookup to the proxy, even after redirects.
+            // Disable environment/default proxies before installing the sole route.
+            builder = builder
+                .no_proxy()
+                .dns_resolver(NoLocalDns)
+                .proxy(Proxy::all(format!("socks5h://{}", endpoint.addr()))?);
+        } else if loopback {
             // No proxy for the local server; do not allow this client to follow
             // redirects to internet hosts outside the user's configured proxy.
             builder = builder.no_proxy().redirect(Policy::none());
@@ -618,7 +650,7 @@ impl FromStr for AnnounceParams {
                         return Err(TrackerError::Parse(format!(
                             "invalid compact value {}",
                             value
-                        )))
+                        )));
                     }
                 },
                 "numwant" => match value.parse::<u32>() {
@@ -627,7 +659,7 @@ impl FromStr for AnnounceParams {
                         return Err(TrackerError::Parse(format!(
                             "invalid numwant value {}",
                             value
-                        )))
+                        )));
                     }
                 },
                 _ => {}

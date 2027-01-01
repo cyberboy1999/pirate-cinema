@@ -1,5 +1,6 @@
 use crate::metrics::Metric;
 use crate::peer::PeerId;
+use crate::proxy_transport::{Socks5Destination, Socks5Endpoint};
 use crate::tracker::HttpClient;
 use crate::tracker::UdpConnection;
 use crate::tracker::{Connection, Result, TrackerError, TrackerMetrics};
@@ -21,7 +22,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tokio::net::lookup_host;
 use tokio::sync::{Mutex, RwLock};
-use url::Url;
+use url::{Host, Url};
 
 /// The timeout for each url connection attempt.
 const URL_CONNECTION_TIMEOUT: Duration = Duration::from_secs(3);
@@ -200,9 +201,18 @@ impl Tracker {
     }
 
     pub async fn new(url: Url, tier: u8, announcement_interval_seconds: u64) -> Result<Self> {
+        Self::new_with_proxy(url, tier, announcement_interval_seconds, None).await
+    }
+
+    pub async fn new_with_proxy(
+        url: Url,
+        tier: u8,
+        announcement_interval_seconds: u64,
+        proxy: Option<Socks5Endpoint>,
+    ) -> Result<Self> {
         trace!("Trying to create new tracker for {}", url);
         let handle = TrackerHandle::new();
-        let connection = Self::create_connection(handle, &url).await?;
+        let connection = Self::create_connection(handle, &url, proxy).await?;
 
         trace!("Tracker {} connection established to {}", handle, url);
         Ok(Self {
@@ -407,7 +417,11 @@ impl Tracker {
         }
     }
 
-    async fn create_connection(handle: TrackerHandle, url: &Url) -> Result<Connection> {
+    async fn create_connection(
+        handle: TrackerHandle,
+        url: &Url,
+        proxy: Option<Socks5Endpoint>,
+    ) -> Result<Connection> {
         trace!(
             "Tracker {} is trying to establish connection with {}",
             handle,
@@ -426,10 +440,41 @@ impl Tracker {
                         "http" => 80,
                         "https" => 443,
                         _ => {
-                            return Err(TrackerError::InvalidUrl("udp port is missing".to_string()))
+                            return Err(TrackerError::InvalidUrl(
+                                "udp port is missing".to_string(),
+                            ));
                         }
                     },
                 };
+                if let Some(endpoint) = proxy {
+                    // The proxy resolves hostnames. The strict branch never calls lookup_host.
+                    if port == 0 {
+                        return Err(TrackerError::InvalidPort(port));
+                    }
+                    // UDP is not a special URL scheme, so numeric hosts can be
+                    // represented as domain strings by url. Preserve typed literals.
+                    let destination = match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+                        Ok(ip) => Socks5Destination::Socket(SocketAddr::new(ip, port)),
+                        Err(_) => match url.host() {
+                            Some(Host::Domain(name)) => {
+                                Socks5Destination::Domain(name.to_owned(), port)
+                            }
+                            _ => {
+                                return Err(TrackerError::InvalidUrl(
+                                    "invalid UDP tracker host".into(),
+                                ));
+                            }
+                        },
+                    };
+                    return UdpConnection::new_with_proxy(
+                        handle,
+                        destination,
+                        endpoint,
+                        URL_CONNECTION_TIMEOUT,
+                    )
+                    .await
+                    .map(Into::into);
+                }
                 trace!(
                     "Tracker {} is performing DNS resolution for {}",
                     handle,
@@ -443,9 +488,11 @@ impl Tracker {
                     .await
                     .map(|c| c.into())
             }
-            "http" | "https" => HttpClient::new(handle, url.clone(), URL_CONNECTION_TIMEOUT)
-                .await
-                .map(|c| c.into()),
+            "http" | "https" => {
+                HttpClient::new_with_proxy(handle, url.clone(), URL_CONNECTION_TIMEOUT, proxy)
+                    .await
+                    .map(|c| c.into())
+            }
             _ => Err(TrackerError::UnsupportedScheme(scheme.to_string())),
         }
     }
@@ -456,6 +503,7 @@ pub struct TrackerBuilder {
     url: Option<Url>,
     tier: Option<u8>,
     default_announcement_interval_seconds: Option<u64>,
+    proxy: Option<Socks5Endpoint>,
 }
 
 impl TrackerBuilder {
@@ -475,6 +523,12 @@ impl TrackerBuilder {
         self
     }
 
+    /// Select a strict SOCKS5 route for this tracker.
+    pub fn proxy(&mut self, proxy: Option<Socks5Endpoint>) -> &mut Self {
+        self.proxy = proxy;
+        self
+    }
+
     /// Try to create a new [Tracker] instance from this builder.
     ///
     /// Returns an error when the [TrackerBuilder::url] has not been set.
@@ -489,7 +543,7 @@ impl TrackerBuilder {
             .take()
             .unwrap_or(DEFAULT_ANNOUNCEMENT_INTERVAL_SECONDS);
 
-        Tracker::new(url, tier, default_announcement_interval_seconds).await
+        Tracker::new_with_proxy(url, tier, default_announcement_interval_seconds, self.proxy).await
     }
 }
 

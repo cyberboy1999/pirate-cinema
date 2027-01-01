@@ -1,6 +1,7 @@
 use crate::channel::{ChannelReceiver, ChannelSender, Reply};
 use crate::metrics::Metric;
 use crate::peer::PeerId;
+use crate::proxy_transport::Socks5Endpoint;
 use crate::tracker::{
     AnnounceEvent, Announcement, AnnouncementResponse, Result, ScrapeFileMetrics, ScrapeResult,
     Tracker, TrackerClientMetrics, TrackerError, TrackerHandle, TrackerState,
@@ -117,8 +118,13 @@ impl TrackerClient {
     /// Creates a new instance for managing one or more client trackers.
     /// Clients scrape data from servers rather than collecting data received from clients.
     pub fn new(connection_timeout: Duration) -> Self {
+        Self::new_with_proxy(connection_timeout, None)
+    }
+
+    /// Immutable per-client strict route for every tracker connection.
+    pub fn new_with_proxy(connection_timeout: Duration, proxy: Option<Socks5Endpoint>) -> Self {
         let (command_sender, command_receiver) = channel!(128);
-        let mut inner = InnerClient::new(connection_timeout);
+        let mut inner = InnerClient::new(connection_timeout, proxy);
         let handle = inner.handle.clone();
         let metrics = inner.metrics.clone();
         let callbacks = inner.callbacks.clone();
@@ -629,6 +635,7 @@ struct InnerClient {
     torrents: HashMap<InfoHash, TrackerTorrent>,
     /// The timeout for tracker connections.
     connection_timeout: Duration,
+    proxy: Option<Socks5Endpoint>,
     /// The pending outgoing connections to trackers.
     pending_connections: JoinSet<Option<Tracker>>,
     /// Callback dispatcher used to notify subscribers of client events.
@@ -640,12 +647,13 @@ struct InnerClient {
 }
 
 impl InnerClient {
-    fn new(connection_timeout: Duration) -> Self {
+    fn new(connection_timeout: Duration, proxy: Option<Socks5Endpoint>) -> Self {
         Self {
             handle: Default::default(),
             trackers: Default::default(),
             torrents: Default::default(),
             connection_timeout,
+            proxy,
             pending_connections: Default::default(),
             callbacks: MultiThreadedCallback::new(),
             metrics: Default::default(),
@@ -867,6 +875,7 @@ impl InnerClient {
 
         let handle = self.handle;
         let timeout = self.connection_timeout.clone();
+        let proxy = self.proxy;
         self.pending_connections.spawn(async move {
             let mut builder = Tracker::builder();
             let result = select! {
@@ -874,6 +883,7 @@ impl InnerClient {
                 tracker = builder
                     .url(entry.url)
                     .tier(entry.tier)
+                    .proxy(proxy)
                     .build() => tracker,
             };
 

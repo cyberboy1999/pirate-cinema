@@ -19,3 +19,6 @@ mod protocol;
 #[cfg(feature = "tracker-server")]
 mod server;
 mod tracker;
+
+#[cfg(test)]
+mod strict_proxy_tests;

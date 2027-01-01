@@ -1,3 +1,4 @@
+use crate::proxy_transport::{Socks5Destination, Socks5Endpoint, Socks5Udp};
 use crate::tracker::{
     AnnounceEvent, Announcement, AnnouncementResponse, ConnectionMetrics, ScrapeResult,
     TrackerHandle,
@@ -61,13 +62,35 @@ impl UdpConnection {
         // try to open a connection to an available address known for the tracker
         Self::establish_connection(&handle, addrs, &socket, timeout).await?;
 
-        // initialize the instance
+        Self::from_transport(handle, UdpTransport::Direct(socket)).await
+    }
+
+    /// A strict UDP tracker never opens a direct destination socket or resolves the hostname.
+    pub async fn new_with_proxy(
+        handle: TrackerHandle,
+        destination: Socks5Destination,
+        endpoint: Socks5Endpoint,
+        timeout: Duration,
+    ) -> Result<Self> {
+        Self::from_transport(
+            handle,
+            UdpTransport::Socks {
+                endpoint,
+                destination,
+                timeout,
+                state: Mutex::new(ProxySession::default()),
+            },
+        )
+        .await
+    }
+
+    async fn from_transport(handle: TrackerHandle, transport: UdpTransport) -> Result<Self> {
         let instance = Self {
             handle,
             session: UdpConnectionSession {
                 connection_id: AtomicU64::new(PROTOCOL_ID),
                 transaction_id: AtomicU32::new(Self::generate_transaction_id()),
-                socket,
+                transport,
             },
             session_valid_at: Mutex::new(None),
             metrics: Default::default(),
@@ -151,7 +174,9 @@ impl UdpConnection {
     // session. Serialize each exchange, generate a fresh transaction ID, and
     // renegotiate after expiry or failure rather than reusing a dead ID.
     async fn prepare_request(&self, valid: &mut Option<Instant>) -> Result<()> {
-        if valid.is_none_or(|at| at.elapsed() >= SESSION_TTL) {
+        if valid.is_none_or(|at| at.elapsed() >= SESSION_TTL)
+            || self.session.transport.is_closed().await
+        {
             self.refresh_session(valid).await?;
         }
         self.session
@@ -162,6 +187,12 @@ impl UdpConnection {
 
     async fn refresh_session(&self, valid: &mut Option<Instant>) -> Result<()> {
         *valid = None;
+        // Every expired/failed BEP15 session renegotiates the SOCKS association
+        // first, including its DNS route and endpoint identity.
+        select! { biased;
+            _ = self.cancellation_token.cancelled() => return Err(TrackerError::Connection("connection is being closed".into())),
+            result = self.session.transport.refresh() => result?,
+        }
         self.session
             .connection_id
             .store(PROTOCOL_ID, Ordering::Relaxed);
@@ -191,6 +222,7 @@ impl UdpConnection {
     pub fn close(&self) {
         trace!("Closing udp connection");
         self.cancellation_token.cancel();
+        self.session.transport.close();
     }
 
     /// Try to send the given request message to the tracker.
@@ -214,9 +246,9 @@ impl UdpConnection {
         .try_into()?;
 
         self.metrics.bytes_out.inc_by(bytes.len() as u64);
-        select! {
+        select! { biased;
             _ = self.cancellation_token.cancelled() => Err(TrackerError::Connection("connection is being closed".to_string())),
-            response = self.session.socket.send(bytes.as_ref()) => {
+            response = self.session.transport.send(bytes.as_ref()) => {
                 let _ = response?;
                 Ok(())
             },
@@ -224,26 +256,34 @@ impl UdpConnection {
     }
 
     async fn read(&self) -> Result<ResponseMessage> {
-        trace!(
-            "Udp tracker client {} is reading from {}",
-            self,
-            self.session.socket.peer_addr()?
-        );
+        trace!("Udp tracker client {} is reading response", self);
         let mut buffer = vec![0; PACKET_SIZE];
         let transaction_id = self.session.transaction_id.load(Ordering::Relaxed);
         let result = tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                let size = select! {
+                let packet = select! { biased;
                     _ = self.cancellation_token.cancelled() => return Err(TrackerError::Connection("connection is being closed".into())),
-                    result = self.session.socket.recv(&mut buffer) => result?,
+                    result = self.session.transport.recv(&mut buffer) => result?,
                 };
+                let Some((size, addr, source)) = packet else { continue; };
                 self.metrics.bytes_in.inc_by(size as u64);
                 // Ignore delayed responses to previous requests without resetting
                 // the deadline of the current exchange.
                 if size < 8 || u32::from_be_bytes(buffer[4..8].try_into().unwrap()) != transaction_id { continue; }
-                return ResponseMessage::try_from(PayloadParser {
-                    bytes: &buffer[..size], addr: &self.session.socket.local_addr()?,
-                });
+                // A hostname-only source does not identify the compact peer
+                // address family. Never guess IPv4/IPv6 for nonempty peers.
+                if matches!(&source, Some(Socks5Destination::Domain(_, _)))
+                    && u32::from_be_bytes(buffer[..4].try_into().unwrap()) == 1
+                    && size > 20 {
+                    return Err(TrackerError::Parse("SOCKS UDP announce source omitted IP family".into()));
+                }
+                let response = ResponseMessage::try_from(PayloadParser {
+                    bytes: &buffer[..size], addr: &addr,
+                })?;
+                if matches!(&response.payload, ResponsePayload::Connection(_)) {
+                    self.session.transport.pin_source(source).await;
+                }
+                return Ok(response);
             }
         }).await;
         match result {
@@ -663,7 +703,7 @@ mod server {
                 None => {
                     return Err(TrackerError::Connection(
                         "connection not established".to_string(),
-                    ))
+                    ));
                 }
                 Some(id) => id,
             };
@@ -738,7 +778,163 @@ impl Display for AddressManager {
 struct UdpConnectionSession {
     transaction_id: AtomicU32,
     connection_id: AtomicU64,
-    socket: UdpSocket,
+    transport: UdpTransport,
+}
+
+/// The strict path contains no direct socket. BEP15 exchanges are serialized
+/// by session_valid_at; a proxy session pins the source returned by the
+/// trusted relay after a valid Connect transaction.
+#[derive(Debug)]
+enum UdpTransport {
+    Direct(UdpSocket),
+    Socks {
+        endpoint: Socks5Endpoint,
+        destination: Socks5Destination,
+        timeout: Duration,
+        state: Mutex<ProxySession>,
+    },
+}
+
+#[derive(Debug, Default)]
+struct ProxySession {
+    association: Option<Socks5Udp>,
+    source: Option<Socks5Destination>,
+}
+
+impl UdpTransport {
+    async fn refresh(&self) -> Result<()> {
+        if let Self::Socks {
+            endpoint,
+            timeout,
+            state,
+            ..
+        } = self
+        {
+            let mut state = state.lock().await;
+            *state = ProxySession::default();
+            state.association = Some(Socks5Udp::associate(*endpoint, *timeout).await?);
+        }
+        Ok(())
+    }
+
+    async fn is_closed(&self) -> bool {
+        match self {
+            Self::Direct(_) => false,
+            Self::Socks { state, .. } => state
+                .lock()
+                .await
+                .association
+                .as_ref()
+                .is_none_or(Socks5Udp::is_closed),
+        }
+    }
+
+    fn close(&self) {
+        if let Self::Socks { state, .. } = self {
+            if let Ok(mut state) = state.try_lock() {
+                *state = ProxySession::default();
+            }
+        }
+    }
+
+    async fn send(&self, bytes: &[u8]) -> Result<usize> {
+        match self {
+            Self::Direct(socket) => Ok(socket.send(bytes).await?),
+            Self::Socks {
+                destination,
+                timeout,
+                state,
+                ..
+            } => {
+                let state = state.lock().await;
+                let association = state
+                    .association
+                    .as_ref()
+                    .ok_or(TrackerError::Unavailable)?;
+                // Keep the address associated with this BEP15 connection ID.
+                // Re-resolving a domain on every datagram can choose a different
+                // tracker IP. It remains a SOCKS destination, never a direct dial.
+                let destination = state.source.as_ref().unwrap_or(destination).clone();
+                Ok(
+                    tokio::time::timeout(*timeout, association.send_to(bytes, destination))
+                        .await??,
+                )
+            }
+        }
+    }
+
+    async fn recv(
+        &self,
+        buffer: &mut [u8],
+    ) -> Result<Option<(usize, SocketAddr, Option<Socks5Destination>)>> {
+        match self {
+            Self::Direct(socket) => Ok(Some((
+                socket.recv(buffer).await?,
+                socket.local_addr()?,
+                None,
+            ))),
+            Self::Socks {
+                destination, state, ..
+            } => {
+                let state = state.lock().await;
+                let association = state
+                    .association
+                    .as_ref()
+                    .ok_or(TrackerError::Unavailable)?;
+                let (size, source) = association.recv_from(buffer).await?;
+                // Before Connect, match the requested destination: a domain
+                // may resolve to an IP at the relay. Afterwards require the
+                // exact same source for this connection ID.
+                let allowed = state.source.as_ref().map_or_else(
+                    || destination_allows_source(destination, &source),
+                    |expected| same_proxy_source(expected, &source),
+                );
+                if !allowed {
+                    return Ok(None);
+                }
+                // BEP15 compact peer addresses follow the remote IP family,
+                // not the address family of the local SOCKS relay.
+                let addr = match &source {
+                    Socks5Destination::Socket(addr) => *addr,
+                    // A hostname does not identify an address family. The
+                    // caller refuses nonempty announce peer data in this case.
+                    Socks5Destination::Domain(_, port) => (Ipv4Addr::UNSPECIFIED, *port).into(),
+                };
+                Ok(Some((size, addr, Some(source))))
+            }
+        }
+    }
+
+    async fn pin_source(&self, source: Option<Socks5Destination>) {
+        if let Self::Socks { state, .. } = self {
+            if let Some(source) = source {
+                let mut state = state.lock().await;
+                if state.source.is_none() {
+                    state.source = Some(source);
+                }
+            }
+        }
+    }
+}
+
+fn same_proxy_source(expected: &Socks5Destination, actual: &Socks5Destination) -> bool {
+    match (expected, actual) {
+        (Socks5Destination::Domain(a, ap), Socks5Destination::Domain(b, bp)) => {
+            ap == bp && a.eq_ignore_ascii_case(b)
+        }
+        _ => expected == actual,
+    }
+}
+
+fn destination_allows_source(destination: &Socks5Destination, source: &Socks5Destination) -> bool {
+    match (destination, source) {
+        // Only the SOCKS relay resolves DNS. Its first matching transaction
+        // selects the actual tracker IP, which is pinned until reconnect.
+        (Socks5Destination::Domain(_, port), Socks5Destination::Socket(addr)) => {
+            *port == addr.port() && !addr.ip().is_unspecified() && !addr.ip().is_multicast()
+        }
+        _ => same_proxy_source(destination, source),
+    }
 }
 
 #[derive(Debug)]
