@@ -1372,8 +1372,15 @@ impl DhtTrackerBuilder {
 
         if let Some(endpoint) = socks5 {
             // Establish the main association first; failure is an error, never a direct fallback.
-            let socket =
-                DhtTransport::Socks(Socks5Udp::associate(endpoint, SOCKS_BOOTSTRAP_TIMEOUT).await?);
+            let association = Socks5Udp::associate(endpoint, SOCKS_BOOTSTRAP_TIMEOUT)
+                .await
+                .map_err(|error| {
+                    Error::Io(io::Error::new(
+                        error.kind(),
+                        format!("SOCKS5 DHT UDP association failed: {error}"),
+                    ))
+                })?;
+            let socket = DhtTransport::Socks(association);
             let configured_hosts = !self.routing_node_urls.is_empty();
             let destinations: Vec<_> = self
                 .routing_node_urls

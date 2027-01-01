@@ -8,7 +8,7 @@ use axum::{
     Router,
 };
 use fx_torrent::{
-    dht::DhtTracker,
+    dht::{DhtTracker, DhtTrackerBuilder},
     operation::{
         ConnectPeersOperation, CreatePiecesAndFilesOperation, DhtNodesOperation, DhtPeersOperation,
         Extension, MetadataOperation, Operation, TorrentOperationResult, TrackerPeersOperation,
@@ -135,9 +135,25 @@ async fn resolve_magnet_from_peers(magnet: &str, enable_dht: bool) -> anyhow::Re
     resolve_magnet_with_route(magnet, enable_dht, None).await
 }
 
+fn default_dht_builder(enabled: bool) -> Option<DhtTrackerBuilder> {
+    enabled.then(|| {
+        let mut builder = DhtTracker::builder();
+        builder.default_routing_nodes();
+        builder
+    })
+}
+
 async fn resolve_magnet_with_route(
     magnet: &str,
     enable_dht: bool,
+    proxy: Option<Socks5Endpoint>,
+) -> anyhow::Result<Vec<u8>> {
+    resolve_magnet_with_dht(magnet, default_dht_builder(enable_dht), proxy).await
+}
+
+async fn resolve_magnet_with_dht(
+    magnet: &str,
+    dht: Option<DhtTrackerBuilder>,
     proxy: Option<Socks5Endpoint>,
 ) -> anyhow::Result<Vec<u8>> {
     let ram = Ram {
@@ -155,7 +171,7 @@ async fn resolve_magnet_with_route(
         ram,
         vec![],
         true,
-        enable_dht,
+        dht,
         proxy,
     )
     .await?;
@@ -193,18 +209,30 @@ fn extension_plan(
     }
 }
 
+fn has_supported_tracker(metadata: &TorrentMetadata) -> bool {
+    metadata.tiered_trackers().values().flatten().any(|url| {
+        url.host_str().is_some()
+            && match url.scheme() {
+                "http" | "https" => url.port_or_known_default().is_some_and(|port| port != 0),
+                "udp" => url.port().is_some_and(|port| port != 0),
+                _ => false,
+            }
+    })
+}
+
 async fn create_torrent(
     metadata: TorrentMetadata,
     flags: TorrentFlags,
     ram: Ram,
     mut operations: Vec<Operation>,
     discover: bool,
-    enable_dht: bool,
+    dht: Option<DhtTrackerBuilder>,
     proxy: Option<Socks5Endpoint>,
 ) -> anyhow::Result<Torrent> {
     // FX copies one completed piece while flushing its internal cache.
     let picker_bytes = ram.arena.bytes.saturating_sub(ram.piece_size);
-    let plan = extension_plan(&metadata, flags, enable_dht);
+    let plan = extension_plan(&metadata, flags, dht.is_some());
+    let tracker_available = discover && proxy.is_some() && has_supported_tracker(&metadata);
     let discovery = match proxy {
         Some(endpoint) => TcpPeerDiscovery::outbound_socks5(endpoint).await?,
         None => TcpPeerDiscovery::new().await?,
@@ -259,22 +287,36 @@ async fn create_torrent(
             request.extension(|| HolepunchExtension::new().into());
         }
     }
-    if enable_dht {
-        let mut builder = DhtTracker::builder();
-        builder.default_routing_nodes();
+    if let Some(mut builder) = dht {
         if let Some(endpoint) = proxy {
             builder.socks5(endpoint);
         }
         match tokio::time::timeout(Duration::from_secs(8), builder.build()).await {
             Ok(Ok(dht)) => {
+                if proxy.is_some() {
+                    crate::network_route::set_dht_unavailable(false);
+                }
                 request.tracker(dht.into());
                 operations.extend([
                     DhtNodesOperation::new().into(),
                     DhtPeersOperation::new().into(),
                 ]);
             }
-            _ if proxy.is_some() => {
-                anyhow::bail!("Strict SOCKS5 UDP/DHT unavailable; no direct fallback")
+            result if proxy.is_some() => {
+                // A failed DHT bootstrap must not discard an independently
+                // configured strict tracker/peer route. No direct fallback:
+                // both existing tracker transports and peer discovery still
+                // hold the explicitly selected SOCKS endpoint.
+                crate::network_route::set_dht_unavailable(true);
+                let reason = match result {
+                    Ok(Err(error)) => error.to_string(),
+                    Err(_) => "DHT initialization timed out".to_owned(),
+                    Ok(Ok(_)) => unreachable!(),
+                };
+                if !tracker_available {
+                    anyhow::bail!("Строгий SOCKS5: DHT недоступен и нет подходящих HTTP/HTTPS/UDP-трекеров. Проверьте поддержку UDP в SOCKS5; прямого подключения нет. ({reason})");
+                }
+                eprintln!("fx-torrent: strict SOCKS5 DHT unavailable ({reason}); using configured trackers through the same SOCKS5 endpoint only");
             }
             _ => eprintln!("fx-torrent: DHT unavailable; using torrent trackers"),
         }
@@ -1082,7 +1124,7 @@ async fn start_with_route(
             .into(),
         ],
         discover,
-        enable_dht,
+        default_dht_builder(enable_dht),
         proxy,
     )
     .await?;
@@ -1798,6 +1840,234 @@ mod tests {
         let fetched = TorrentMetadata::try_from(bytes.as_slice())?;
         assert_eq!(fetched.info_hash, parsed.info_hash);
         assert!(fetched.info.is_some());
+        Ok(())
+    }
+
+    #[derive(Clone, Copy)]
+    enum OwnedDhtFailure {
+        AssociationRefused,
+        BootstrapSilent,
+    }
+
+    /// The advertised tracker/peer addresses are independent direct-connect
+    /// traps. Only this SOCKS relay maps those addresses to the owned servers.
+    /// UDP is deliberately refused or accepted-but-silent instead of forwarding.
+    async fn owned_dht_failure_proxy(
+        mode: OwnedDhtFailure,
+        tracker: (SocketAddr, SocketAddr),
+        peer: (SocketAddr, SocketAddr),
+    ) -> anyhow::Result<(
+        Socks5Endpoint,
+        Arc<[std::sync::atomic::AtomicUsize; 3]>,
+        JoinHandle<()>,
+    )> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let endpoint = Socks5Endpoint::new(listener.local_addr()?)?;
+        // Counters: UDP association, tracker CONNECT, peer CONNECT.
+        let counts = Arc::new([
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+        ]);
+        let observed = counts.clone();
+        let task = tokio::spawn(async move {
+            while let Ok((mut client, _)) = listener.accept().await {
+                let observed = observed.clone();
+                tokio::spawn(async move {
+                    let mut header = [0; 2];
+                    client.read_exact(&mut header).await?;
+                    assert_eq!(header[0], 5);
+                    let mut methods = vec![0; header[1] as usize];
+                    client.read_exact(&mut methods).await?;
+                    assert!(methods.contains(&0));
+                    client.write_all(&[5, 0]).await?;
+                    let mut request = [0; 4];
+                    client.read_exact(&mut request).await?;
+                    assert_eq!(&request[..1], &[5]);
+                    let host = match request[3] {
+                        1 => {
+                            let mut ip = [0; 4];
+                            client.read_exact(&mut ip).await?;
+                            std::net::Ipv4Addr::from(ip).to_string()
+                        }
+                        3 => {
+                            let len = client.read_u8().await? as usize;
+                            let mut name = vec![0; len];
+                            client.read_exact(&mut name).await?;
+                            String::from_utf8(name).unwrap()
+                        }
+                        _ => panic!("unexpected address type"),
+                    };
+                    let port = client.read_u16().await?;
+                    if request[1] == 3 {
+                        observed[0].fetch_add(1, Ordering::SeqCst);
+                        match mode {
+                            OwnedDhtFailure::AssociationRefused => {
+                                client.write_all(&[5, 2, 0, 1, 127, 0, 0, 1, 0, 0]).await?;
+                            }
+                            OwnedDhtFailure::BootstrapSilent => {
+                                let relay = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
+                                let p = relay.local_addr()?.port().to_be_bytes();
+                                client
+                                    .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, p[0], p[1]])
+                                    .await?;
+                                // Keep control alive and discard owned synthetic bootstrap
+                                // datagrams; never resolve or send them anywhere.
+                                let mut control = [0; 1];
+                                let mut datagram = [0; 2048];
+                                loop {
+                                    tokio::select! {
+                                        _ = client.read(&mut control) => break,
+                                        result = relay.recv_from(&mut datagram) => {
+                                            let (len, _) = result?;
+                                            assert!(datagram[..len].windows(b"owned-dht.invalid".len()).any(|w| w == b"owned-dht.invalid"));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        assert_eq!(request[1], 1);
+                        let destination: SocketAddr = format!("{host}:{port}").parse().unwrap();
+                        let (target, counter) = if destination == tracker.0 {
+                            (tracker.1, 1)
+                        } else if destination == peer.0 {
+                            (peer.1, 2)
+                        } else {
+                            panic!("unexpected non-owned proxy destination");
+                        };
+                        observed[counter].fetch_add(1, Ordering::SeqCst);
+                        let mut target = tokio::net::TcpStream::connect(target).await?;
+                        client.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 1]).await?;
+                        tokio::io::copy_bidirectional(&mut client, &mut target).await?;
+                    }
+                    Ok::<_, io::Error>(())
+                });
+            }
+        });
+        Ok((endpoint, counts, task))
+    }
+
+    fn owned_dht_builder() -> DhtTrackerBuilder {
+        let mut builder = DhtTracker::builder();
+        builder.routing_node_url("owned-dht.invalid:12345");
+        builder
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn strict_dht_failure_keeps_owned_tracker_and_peer_metadata_without_direct_fallback(
+    ) -> anyhow::Result<()> {
+        use std::sync::atomic::Ordering;
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        for mode in [
+            OwnedDhtFailure::AssociationRefused,
+            OwnedDhtFailure::BootstrapSilent,
+        ] {
+            let directory = tempfile::tempdir()?;
+            let movie = vec![47; 16 * 1024];
+            let metadata = fixture_torrent(&[("movie.mp4", movie.clone())], movie.len());
+            let parsed = TorrentMetadata::try_from(metadata.as_slice())?;
+            let hash = parsed.info_hash.v1_as_str().unwrap();
+            std::fs::create_dir(directory.path().join("fixture"))?;
+            std::fs::write(directory.path().join("fixture/movie.mp4"), movie)?;
+            let (_seed, seed_addr) = spawn_seed(directory.path(), &metadata, 1).await?;
+            let tracker_trap = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let peer_trap = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let (tracker_front, peer_front) = (tracker_trap.local_addr()?, peer_trap.local_addr()?);
+            let mut compact_response = b"d8:intervali60e5:peers6:".to_vec();
+            compact_response.extend_from_slice(&[127, 0, 0, 1]);
+            compact_response.extend_from_slice(&peer_front.port().to_be_bytes());
+            compact_response.push(b'e');
+            let tracker = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let tracker_addr = tracker.local_addr()?;
+            let router =
+                Router::new().route("/announce", get(move || async move { compact_response }));
+            let tracker_task = tokio::spawn(async move { axum::serve(tracker, router).await });
+            let (endpoint, counts, proxy) = owned_dht_failure_proxy(
+                mode,
+                (tracker_front, tracker_addr),
+                (peer_front, seed_addr),
+            )
+            .await?;
+            let magnet = format!(
+                "magnet:?xt=urn:btih:{hash}&tr=http%3A%2F%2F127.0.0.1%3A{}%2Fannounce",
+                tracker_front.port()
+            );
+            let result = tokio::time::timeout(
+                Duration::from_secs(30),
+                resolve_magnet_with_dht(&magnet, Some(owned_dht_builder()), Some(endpoint)),
+            )
+            .await;
+            proxy.abort();
+            tracker_task.abort();
+            let bytes = result??;
+            let fetched = TorrentMetadata::try_from(bytes.as_slice())?;
+            assert_eq!(fetched.info_hash, parsed.info_hash);
+            assert!(fetched.info.is_some());
+            assert!(
+                crate::network_route::dht_unavailable(),
+                "DHT degradation must be visible"
+            );
+            assert!(
+                counts.iter().all(|count| count.load(Ordering::SeqCst) > 0),
+                "must attempt DHT and use both proxied tracker and peer"
+            );
+            for trap in [&tracker_trap, &peer_trap] {
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(100), trap.accept())
+                        .await
+                        .is_err(),
+                    "strict mode reached a direct endpoint"
+                );
+            }
+        }
+        crate::network_route::set_dht_unavailable(false);
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn strict_dht_failure_without_tracker_is_actionable_and_fail_closed() -> anyhow::Result<()>
+    {
+        use std::sync::atomic::Ordering;
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        for (mode, tracker, expected_reason) in [
+            (
+                OwnedDhtFailure::AssociationRefused,
+                "",
+                "SOCKS5 DHT UDP association failed",
+            ),
+            (
+                OwnedDhtFailure::BootstrapSilent,
+                "&tr=ftp%3A%2F%2F127.0.0.1%3A1%2Fannounce",
+                "SOCKS5 DHT bootstrap did not return a verified numeric node",
+            ),
+        ] {
+            let trap = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let address = trap.local_addr()?;
+            let (endpoint, counts, proxy) =
+                owned_dht_failure_proxy(mode, (address, address), (address, address)).await?;
+            let magnet = format!("magnet:?xt=urn:btih:{}{tracker}", "a".repeat(40));
+            let result = tokio::time::timeout(
+                Duration::from_secs(8),
+                resolve_magnet_with_dht(&magnet, Some(owned_dht_builder()), Some(endpoint)),
+            )
+            .await?;
+            proxy.abort();
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("нет подходящих HTTP/HTTPS/UDP-трекеров"));
+            assert!(error.contains(expected_reason), "{error}");
+            assert!(counts[0].load(Ordering::SeqCst) > 0);
+            assert!(counts[1..].iter().all(|c| c.load(Ordering::SeqCst) == 0));
+            assert!(
+                tokio::time::timeout(Duration::from_millis(100), trap.accept())
+                    .await
+                    .is_err()
+            );
+            assert!(crate::network_route::dht_unavailable());
+        }
+        crate::network_route::set_dht_unavailable(false);
         Ok(())
     }
 

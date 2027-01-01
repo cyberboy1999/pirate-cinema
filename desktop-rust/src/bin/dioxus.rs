@@ -391,6 +391,19 @@ fn App() -> Element {
         torrents: Vec::new(),
         error: String::new(),
     });
+    let mut strict_dht_unavailable = use_signal(pirate_cinema_core::network_route::dht_unavailable);
+    use_future(move || async move {
+        if !pirate_cinema_core::network_route::is_strict() {
+            return;
+        }
+        loop {
+            let unavailable = pirate_cinema_core::network_route::dht_unavailable();
+            if unavailable != strict_dht_unavailable() {
+                strict_dht_unavailable.set(unavailable);
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
     let mut cards = use_signal(Vec::<LibraryCard>::new);
     let recent = use_signal(Vec::<ContinueItem>::new);
     let results = use_signal(Vec::<SearchResult>::new);
@@ -2031,6 +2044,11 @@ fn App() -> Element {
                         }
                     }
                     main { class: "app-content",
+                        if strict_dht_unavailable() {
+                            div { class: "app-notice", role: "status",
+                                {language().pick("Строгий SOCKS5: последняя попытка DHT не удалась. Если указаны трекеры, используются только через выбранный прокси; прямых подключений нет.", "Strict SOCKS5: the last DHT attempt failed. Configured trackers are used only through the selected proxy; no direct fallback.")}
+                            }
+                        }
                         if !save_status.read().is_empty() {
                             div { class: "app-notice", role: "status",
                                 span { "{save_status.read()}" }

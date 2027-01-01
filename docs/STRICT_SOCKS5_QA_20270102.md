@@ -15,12 +15,17 @@ A malformed existing selection fails closed; correct the file to the intended
 endpoint before launching. The valid system selection is
 `{"endpoint": null}`; this explicitly opts out of strict routing.
 
-A compatible local proxy must support unauthenticated SOCKS5 CONNECT and UDP
+Full DHT/UDP tracker support requires unauthenticated SOCKS5 CONNECT and UDP
 ASSOCIATE. External proxy policies determine the relay's outbound route.
 Neither switching modes nor selecting a SOCKS endpoint makes an external VPN
 privacy guarantee. Strict mode does not silently dial peers or resolve their
-hostnames directly. If a SOCKS association or DHT bootstrap fails, the app may
-report a connection/metadata error instead of routing directly.
+hostnames directly. If a SOCKS association or DHT bootstrap fails, the app reports the last DHT
+attempt as unavailable and can continue through valid configured HTTP/HTTPS
+or UDP trackers using **only the same selected proxy**. This is not a switch to
+direct network routing. When no supported tracker is configured, metadata
+resolution fails immediately with a diagnostic instead of waiting uselessly.
+A failed UDP tracker still fails closed, while an independent proxied HTTPS
+tracker can work. Tracker-only operation does not guarantee peer availability.
 
 ## Deliberate restrictions
 
@@ -40,3 +45,21 @@ The source is being validated only against synthetic media and local owned
 fixtures. Actual Windows GUI and real Throne combined-mode tests must be run
 before considering the feature production-ready. No user system settings,
 real torrent resources, stable release, or Download Center were modified.
+
+## DHT recovery regression
+
+The previous candidate stopped the entire torrent on an unsuccessful strict
+DHT bootstrap, even with configured trackers. This revision makes tracker
+discovery independent of DHT availability, while retaining the same strict
+proxy endpoint. Controlled metadata tests use an owned proxy, tracker and
+peer with separate direct-connect traps. Two DHT failure cases are exercised:
+SOCKS UDP ASSOCIATE refusal and a live UDP association with no bootstrap reply.
+Trackerless/unsupported-tracker failure must remain actionable and direct
+connections are prohibited.
+
+On the actual Throne mixed listener in combined mode, four concurrent owned
+numeric KRPC pings succeeded, while four owned localhost-domain KRPC pings
+did not reach either IPv4 or IPv6 loopback fake node; the main TCP control
+association remained open. This diagnoses the application dependency issue
+and relay behavior in the fixture, not the availability of public DHT nodes
+or any particular remote torrent.

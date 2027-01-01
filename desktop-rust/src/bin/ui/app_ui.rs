@@ -1955,7 +1955,7 @@ pub fn Settings(
                                 label { class: "field-label", {language().pick("Локальный SOCKS5 (пусто — маршрут ОС)", "Local SOCKS5 (empty — OS routing)")}
                                     input { class: "text-input", value: "{route_input}", placeholder: "127.0.0.1:2080", oninput: move |event| route_input.set(event.value()) }
                                 }
-                                p { class: "hint", {language().pick("Требуется SOCKS5 без пароля с TCP и UDP. Не меняет системные настройки. В строгом режиме онлайн-видео и веб-пульт отключены, внешние изображения заменены локальными.", "Requires SOCKS5 without authentication with TCP and UDP. Does not change system settings. Strict mode disables online video and the LAN remote; external images are replaced with local art.")} }
+                                p { class: "hint", {language().pick("Требуется SOCKS5 без пароля. Если UDP/DHT недоступен, подойдут только работающие через этот прокси трекеры. Не меняет системные настройки. В строгом режиме онлайн-видео и веб-пульт отключены, внешние изображения заменены локальными.", "Requires SOCKS5 without authentication. When UDP/DHT is unavailable, only trackers reachable through this proxy can work. Does not change system settings. Strict mode disables online video and the LAN remote; external images are replaced with local art.")} }
                                 button { class:"button secondary", onclick: move |_| {
                                     route_status.set(match pirate_cinema_core::desktop_engine::profile_dir()
                                         .and_then(|path| network_route::save_selection(&path, &route_input())) {

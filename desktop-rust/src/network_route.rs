@@ -1,11 +1,29 @@
 //! Machine-local route selection. Loaded once before the UI or torrent engine
 //! starts. Saving a new selection deliberately does not reroute active sockets.
 use fx_torrent::proxy_transport::Socks5Endpoint;
-use std::{io::Read, net::SocketAddr, path::Path, sync::OnceLock};
+use std::{
+    io::Read,
+    net::SocketAddr,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        OnceLock,
+    },
+};
 
 const ROUTE_FILE: &str = "network-route.json";
 const MAX_ROUTE_BYTES: u64 = 4096;
 static ACTIVE: OnceLock<Result<Option<Socks5Endpoint>, String>> = OnceLock::new();
+// Last strict DHT attempt. Independent tracker requests may still work.
+static DHT_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_dht_unavailable(unavailable: bool) {
+    DHT_UNAVAILABLE.store(unavailable, Ordering::Release);
+}
+
+pub fn dht_unavailable() -> bool {
+    DHT_UNAVAILABLE.load(Ordering::Acquire)
+}
 
 fn parse_endpoint(raw: &str) -> Result<Socks5Endpoint, String> {
     let addr: SocketAddr = raw.parse().map_err(|_| {
