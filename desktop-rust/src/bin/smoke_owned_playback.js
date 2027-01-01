@@ -10,6 +10,11 @@ const wait = async (label, check, ms = 40000) => {
     throw new Error(label);
 };
 const mark = name => dioxus.send(name);
+let stage = "library";
+const libraryReady = () => document.querySelector('.library-screen')
+    && document.querySelector('.nav-item.active[title="Library"][aria-current="page"]');
+const fixtureCard = () => libraryReady()
+    && document.querySelector('.library-screen .media-card .media-open[title="Open Owned fixture"]');
 const fixtureRow = () => [...document.querySelectorAll('.file-row')]
     .find(row => row.querySelector('.file-copy strong')?.textContent.trim() === 'owned-fixture.mp4');
 const expectedAction = resumeAt > 0 ? 'Resume' : 'Play';
@@ -17,7 +22,9 @@ const fixtureButton = () => [...(fixtureRow()?.querySelectorAll('.file-row-actio
     .find(node => node.textContent.trim() === expectedAction);
 const diagnose = () => {
     // Enumerated states only, no raw page text, personal paths, URLs or content.
-    if (!document.querySelector('.detail-screen')) mark('diag_detail_missing');
+    if (stage === 'library') mark('diag_library_missing');
+    else if (stage === 'card') mark('diag_library_card_missing');
+    else if (!document.querySelector('.detail-screen')) mark('diag_detail_missing');
     else if (!document.querySelector('.file-row')) {
         const heading = document.querySelector('.detail-section .empty-state h2')?.textContent.trim();
         if (heading === 'Video files are not available yet') mark('diag_files_unavailable');
@@ -33,9 +40,15 @@ try {
     const library = await wait("library", () => document.querySelector('.nav-item[title="Library"]'));
     library.click();
     mark("library_clicked");
-    const card = await wait("owned fixture", () => document.querySelector('.media-card .media-open[title="Open Owned fixture"]'));
+    await wait("library rendered", libraryReady);
+    mark("library_ready");
+    stage = "card";
+    const card = await wait("owned fixture in library", fixtureCard);
     card.click();
+    stage = "detail";
     mark("fixture_opened");
+    await wait("detail rendered", () => document.querySelector('.detail-screen'));
+    mark("detail_ready");
     await wait("fixture file row", fixtureRow);
     mark("fixture_row_found");
     const button = await wait("play button", () => {

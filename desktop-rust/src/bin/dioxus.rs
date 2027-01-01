@@ -2370,13 +2370,17 @@ async fn smoke_owned_playback() {
         match tokio::time::timeout_at(deadline, eval.recv::<String>()).await {
             Ok(Ok(event)) => match event.as_str() {
                 "library_clicked"
+                | "library_ready"
                 | "fixture_opened"
+                | "detail_ready"
                 | "fixture_row_found"
                 | "play_clicked"
                 | "playback_started"
                 | "backward_seeked"
                 | "playback_resumed"
                 | "resume_verified"
+                | "diag_library_missing"
+                | "diag_library_card_missing"
                 | "diag_detail_missing"
                 | "diag_files_unavailable"
                 | "diag_files_filtered"
