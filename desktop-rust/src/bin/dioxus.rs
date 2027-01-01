@@ -2737,14 +2737,16 @@ fn open_torrent(
         match result {
             Ok(Ok(found)) => {
                 if fixture_trace {
-                    smoke_trace(if found
-                        .iter()
-                        .any(|file| file.id == 1 && file.name == "owned-fixture.mp4")
-                    {
-                        "fixture_metadata_resolved"
-                    } else {
-                        "fixture_metadata_unexpected_files"
-                    });
+                    smoke_trace(
+                        if found
+                            .iter()
+                            .any(|file| file.id == 1 && file.name == "owned-fixture.mp4")
+                        {
+                            "fixture_metadata_resolved"
+                        } else {
+                            "fixture_metadata_unexpected_files"
+                        },
+                    );
                 }
                 files.set(load_file_history(&torrent.hash, found));
                 server.write().error.clear();
