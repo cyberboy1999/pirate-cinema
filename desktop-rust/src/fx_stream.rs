@@ -1257,6 +1257,7 @@ mod tests {
             let progress = progress.clone();
             readers.spawn_blocking(move || -> anyhow::Result<()> {
                 let agent: ureq::Agent = ureq::Agent::config_builder()
+                    .proxy(None)
                     .timeout_global(Some(Duration::from_secs(1800)))
                     .build()
                     .into();
@@ -1296,6 +1297,7 @@ mod tests {
         let url = playback.url.clone();
         tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
             let agent: ureq::Agent = ureq::Agent::config_builder()
+                .proxy(None)
                 .timeout_global(Some(Duration::from_secs(60)))
                 .build()
                 .into();
@@ -1440,6 +1442,7 @@ mod tests {
 
     fn fetch_range(url: &str, expected: &[u8], first: usize, last: usize) -> anyhow::Result<()> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
             .timeout_global(Some(Duration::from_secs(30)))
             .build()
             .into();
@@ -1920,6 +1923,7 @@ mod tests {
         let url = playback.url.clone();
         let response = tokio::task::spawn_blocking(move || {
             let agent: ureq::Agent = ureq::Agent::config_builder()
+                .proxy(None)
                 .timeout_global(Some(Duration::from_secs(8)))
                 .build()
                 .into();
@@ -2030,7 +2034,9 @@ mod tests {
                 (0, 100),
                 (expected.len() - 112, expected.len() - 1),
             ] {
-                let mut response = ureq::get(&url)
+                let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+                let mut response = agent
+                    .get(&url)
                     .header("Range", format!("bytes={first}-{last}"))
                     .call()?;
                 assert_eq!(response.status().as_u16(), 206);

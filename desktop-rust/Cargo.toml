@@ -40,6 +40,8 @@ ureq = { version = "3.0.12", default-features = false, features = ["json", "rust
 gtk = { version = "0.18", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+# Honor the user's enabled WinInet manual proxy for public HTTP metadata.
+ureq = { version = "3.0.12", default-features = false, features = ["win-system-proxy"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [lib]

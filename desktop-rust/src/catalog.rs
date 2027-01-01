@@ -1069,7 +1069,12 @@ mod tests {
                 let _ = client.write_all(body.as_bytes());
             });
             let timeout = Duration::from_millis(if delay_ms == 0 { 5000 } else { 100 });
-            let result = json(&agent_with_timeout(timeout), &url);
+            let client: ureq::Agent = ureq::Agent::config_builder()
+                .proxy(None)
+                .timeout_global(Some(timeout))
+                .build()
+                .into();
+            let result = json(&client, &url);
             server.join().unwrap();
             assert_eq!(
                 result.is_ok(),
