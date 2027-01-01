@@ -19,10 +19,10 @@ if sys.argv[1] == "verify":
     with sqlite3.connect(profile / "history.sqlite") as db:
         row = db.execute(
             "SELECT playback_timecode, playback_duration, launch_count FROM media_file_history "
-            "WHERE torrent_hash=? AND file_index=0", (hash_value,)
+            "WHERE torrent_hash=? AND file_index=1 AND file_name=?", (hash_value, "owned-fixture.mp4")
         ).fetchone()
         assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
-    assert row is not None, "missing playback history"
+    assert row is not None, "missing playback history for exact FX file ID 1 (owned-fixture.mp4)"
     position, duration, launches = row
     assert duration is not None and duration >= 30, row
     if len(sys.argv) == 4 and sys.argv[3] == "resume":

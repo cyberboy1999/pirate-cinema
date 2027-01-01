@@ -18,6 +18,33 @@ ENV = dict(os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted"
 
 
 class OwnedFixtureTest(unittest.TestCase):
+    def test_history_validator_requires_exact_fx_id_and_name(self):
+        with tempfile.TemporaryDirectory() as root:
+            profile = Path(root)
+            digest = "a" * 40
+            (profile / "owned-fixture.hash").write_text(digest)
+            with closing(sqlite3.connect(profile / "history.sqlite")) as db, db:
+                db.execute("CREATE TABLE media_file_history (torrent_hash TEXT, file_index INT, file_name TEXT, playback_timecode INT, playback_duration INT, launch_count INT)")
+                # An incorrect legacy index or unrelated name must never pass the gate.
+                db.executemany("INSERT INTO media_file_history VALUES (?,?,?,?,?,?)", [
+                    (digest, 0, "owned-fixture.mp4", 5, 40, 1),
+                    (digest, 1, "wrong.mp4", 5, 40, 1),
+                    ("b" * 40, 1, "owned-fixture.mp4", 5, 40, 1),
+                ])
+            def verify(*mode):
+                return subprocess.run([sys.executable, str(SCRIPT), "verify", str(profile), *mode],
+                                      env=ENV, capture_output=True, text=True)
+            self.assertNotEqual(verify().returncode, 0)
+            with closing(sqlite3.connect(profile / "history.sqlite")) as db, db:
+                db.execute("INSERT INTO media_file_history VALUES (?,?,?,?,?,?)",
+                           (digest, 1, "owned-fixture.mp4", 5, 40, 1))
+            self.assertEqual(verify().stdout.strip(), "5")
+            self.assertNotEqual(verify("resume").returncode, 0)
+            with closing(sqlite3.connect(profile / "history.sqlite")) as db, db:
+                db.execute("UPDATE media_file_history SET launch_count=2, playback_timecode=7 WHERE torrent_hash=? AND file_index=1 AND file_name=?",
+                           (digest, "owned-fixture.mp4"))
+            self.assertEqual(verify("resume").stdout.strip(), "7")
+
     def test_seed_and_saved_position(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
@@ -62,8 +89,8 @@ class OwnedFixtureTest(unittest.TestCase):
                     payload = db.execute("SELECT bytes FROM fx_torrent_metadata").fetchone()[0]
                     self.assertIn(b"7:privatei1e", payload)
                     self.assertIn(hashlib.sha1(data).digest(), payload)
-                    db.execute("CREATE TABLE media_file_history (torrent_hash TEXT, file_index INT, playback_timecode INT, playback_duration INT, launch_count INT)")
-                    db.execute("INSERT INTO media_file_history VALUES (?,0,5,40,1)", (digest,))
+                    db.execute("CREATE TABLE media_file_history (torrent_hash TEXT, file_index INT, file_name TEXT, playback_timecode INT, playback_duration INT, launch_count INT)")
+                    db.execute("INSERT INTO media_file_history VALUES (?,1,?,5,40,1)", (digest, "owned-fixture.mp4"))
                 result = subprocess.run([sys.executable, str(SCRIPT), "verify", str(profile)], env=ENV, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), "5")

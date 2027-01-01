@@ -10,6 +10,25 @@ const wait = async (label, check, ms = 40000) => {
     throw new Error(label);
 };
 const mark = name => dioxus.send(name);
+const fixtureRow = () => [...document.querySelectorAll('.file-row')]
+    .find(row => row.querySelector('.file-copy strong')?.textContent.trim() === 'owned-fixture.mp4');
+const expectedAction = resumeAt > 0 ? 'Resume' : 'Play';
+const fixtureButton = () => [...(fixtureRow()?.querySelectorAll('.file-row-actions button') || [])]
+    .find(node => node.textContent.trim() === expectedAction);
+const diagnose = () => {
+    // Enumerated states only, no raw page text, personal paths, URLs or content.
+    if (!document.querySelector('.detail-screen')) mark('diag_detail_missing');
+    else if (!document.querySelector('.file-row')) {
+        const heading = document.querySelector('.detail-section .empty-state h2')?.textContent.trim();
+        if (heading === 'Video files are not available yet') mark('diag_files_unavailable');
+        else if (heading === 'No files match') mark('diag_files_filtered');
+        else mark('diag_files_missing');
+    } else if (!fixtureRow()) mark('diag_fixture_row_mismatch');
+    else if (!fixtureButton()) mark('diag_button_label_mismatch');
+    else if (fixtureButton().disabled) mark('diag_button_disabled');
+    else mark('diag_button_available');
+    if (document.querySelector('.app-notice.error')) mark('diag_app_error_visible');
+};
 try {
     const library = await wait("library", () => document.querySelector('.nav-item[title="Library"]'));
     library.click();
@@ -17,8 +36,12 @@ try {
     const card = await wait("owned fixture", () => document.querySelector('.media-card .media-open[title="Open Owned fixture"]'));
     card.click();
     mark("fixture_opened");
-    const button = await wait("play button", () => [...document.querySelectorAll('.file-row-actions button')]
-        .find(node => !node.disabled && node.textContent.trim() === (resumeAt > 0 ? 'Resume' : 'Play')));
+    await wait("fixture file row", fixtureRow);
+    mark("fixture_row_found");
+    const button = await wait("play button", () => {
+        const node = fixtureButton();
+        return node && !node.disabled && node;
+    });
     button.click();
     mark("play_clicked");
     const art = await wait("ArtPlayer", () => window.__pirateCinemaArt?.template?.$video && window.__pirateCinemaArt);
@@ -54,6 +77,7 @@ try {
 } catch (error) {
     // A fixed failure marker prevents success even when the WebView script fails.
     console.error("Owned media smoke", String(error));
+    diagnose();
     mark("playback_failed");
 }
 

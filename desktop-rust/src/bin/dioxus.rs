@@ -2327,12 +2327,19 @@ fn smoke_trace(event: &str) {
     }
 }
 
+fn owned_smoke_enabled() -> bool {
+    std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
+        && std::env::var_os("PIRATE_CINEMA_DATA_DIR").is_some()
+        && matches!(
+            std::env::var("PIRATE_CINEMA_SMOKE_PLAYBACK").as_deref(),
+            Ok("initial" | "resume")
+        )
+}
+
 async fn smoke_owned_playback() {
     // The test script is fixed, never loaded from a user-controlled file or enabled in normal runs.
-    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
-        || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
-        || std::env::var_os("PIRATE_CINEMA_DATA_DIR").is_none()
-    {
+    if !owned_smoke_enabled() {
         return;
     }
     let Ok(mode) = std::env::var("PIRATE_CINEMA_SMOKE_PLAYBACK") else {
@@ -2362,8 +2369,23 @@ async fn smoke_owned_playback() {
     loop {
         match tokio::time::timeout_at(deadline, eval.recv::<String>()).await {
             Ok(Ok(event)) => match event.as_str() {
-                "library_clicked" | "fixture_opened" | "play_clicked" | "playback_started"
-                | "backward_seeked" | "playback_resumed" | "resume_verified" => {
+                "library_clicked"
+                | "fixture_opened"
+                | "fixture_row_found"
+                | "play_clicked"
+                | "playback_started"
+                | "backward_seeked"
+                | "playback_resumed"
+                | "resume_verified"
+                | "diag_detail_missing"
+                | "diag_files_unavailable"
+                | "diag_files_filtered"
+                | "diag_files_missing"
+                | "diag_fixture_row_mismatch"
+                | "diag_button_label_mismatch"
+                | "diag_button_disabled"
+                | "diag_button_available"
+                | "diag_app_error_visible" => {
                     smoke_trace(&event);
                 }
                 "playback_paused" | "playback_failed" => {
@@ -2704,17 +2726,41 @@ fn open_torrent(
     files.set(Vec::new());
     page.set(Page::Detail);
     busy.set(true);
+    let fixture_trace = owned_smoke_enabled() && torrent.title == "Owned fixture";
+    if fixture_trace {
+        smoke_trace("fixture_metadata_requested");
+    }
     spawn(async move {
         let hash = torrent.hash.clone();
         let result =
             tokio::task::spawn_blocking(move || torrent_video_files(&endpoint, &hash)).await;
         match result {
             Ok(Ok(found)) => {
+                if fixture_trace {
+                    smoke_trace(if found
+                        .iter()
+                        .any(|file| file.id == 1 && file.name == "owned-fixture.mp4")
+                    {
+                        "fixture_metadata_resolved"
+                    } else {
+                        "fixture_metadata_unexpected_files"
+                    });
+                }
                 files.set(load_file_history(&torrent.hash, found));
                 server.write().error.clear();
             }
-            Ok(Err(error)) => server.write().error = error,
-            Err(error) => server.write().error = error.to_string(),
+            Ok(Err(error)) => {
+                if fixture_trace {
+                    smoke_trace("fixture_metadata_error");
+                }
+                server.write().error = error;
+            }
+            Err(error) => {
+                if fixture_trace {
+                    smoke_trace("fixture_metadata_worker_error");
+                }
+                server.write().error = error.to_string();
+            }
         }
         busy.set(false);
     });
