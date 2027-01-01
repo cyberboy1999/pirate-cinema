@@ -1,4 +1,4 @@
-//! Public Cinemeta genre shelves, requested only after explicit user selection.
+//! Public Cinemeta genre shelves, loaded on Home and refreshed on selection.
 use super::{agent, encode, json_response, parse_catalog_item, valid_imdb, Movie, CINEMETA};
 use serde_json::Value;
 use std::collections::HashSet;
