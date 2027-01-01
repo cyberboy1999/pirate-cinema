@@ -19,7 +19,8 @@ if [[ ${FFMPEG_MINGW_BIN:-} ]]; then
 fi
 
 fetch() {
-    curl --fail --silent --show-error --location --retry 2 --max-time 120 --output "$2" "$1"
+    printf 'Fetching %s\n' "$1" >&2
+    curl --fail --silent --show-error --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 120 --output "$2" "$1"
 }
 
 cd "$sources"

@@ -443,7 +443,7 @@ mod tests {
                 .map(|index| {
                     let id = format!("tt{group}{index:02}");
                     let title = format!("Popular {kind} {index}");
-                    let localized = (index == 1).then(|| {
+                    let localized = (index == 1).then_some({
                         if group == 1 {
                             "Русский фильм"
                         } else {
