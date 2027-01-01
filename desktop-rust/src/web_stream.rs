@@ -3,7 +3,7 @@ mod ram;
 
 use crate::{
     desktop_engine::{self, PlaybackSource},
-    VideoFile,
+    media_input, VideoFile,
 };
 use axum::{
     extract::{Path as RoutePath, Query},
@@ -170,7 +170,6 @@ pub fn executable() -> Result<PathBuf, String> {
 }
 fn command() -> Result<Command, String> {
     let mut cmd = Command::new(executable()?);
-    configure_local_transport(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -183,15 +182,9 @@ fn command() -> Result<Command, String> {
 }
 fn probe(source: &str, epoch: usize) -> Result<Probe, String> {
     let mut cmd = command()?;
+    cmd.args(["-hide_banner", "-nostdin", "-rw_timeout", "60000000"]);
+    media_input::append(&mut cmd, source);
     let mut child = cmd
-        .args([
-            "-hide_banner",
-            "-nostdin",
-            "-rw_timeout",
-            "60000000",
-            "-i",
-            source,
-        ])
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -231,9 +224,18 @@ fn probe(source: &str, epoch: usize) -> Result<Probe, String> {
     }
     let output = reader.join().map_err(|_| "Ошибка чтения FFmpeg")?;
     parse_probe(&output).map_err(|error| {
-        if output.contains("Error number -138") || output.to_ascii_lowercase().contains("connection timed out") {
-            let details=source.split("/torrents/").nth(1).and_then(|tail|tail.split('/').next()).map(desktop_engine::network_diagnostic).unwrap_or_default();
-            return format!("Тайм-аут чтения торрент-потока: за 60 секунд не поступили необходимые данные видео. {details}");
+        let lower = output.to_ascii_lowercase();
+        if let Some(hash) = media_input::fx_hash(source) {
+            let details = desktop_engine::network_diagnostic(hash);
+            if output.contains("Error number -138") || lower.contains("connection timed out") {
+                return format!("Тайм-аут чтения локального торрент-потока: не поступили необходимые данные видео. {details}");
+            }
+            if lower.contains("input/output error") || lower.contains("i/o error")
+                || lower.contains("stream ends prematurely") || lower.contains("503 service unavailable")
+                || lower.contains("connection reset") || lower.contains("connection refused")
+            {
+                return format!("Локальный поток FX-Torrent прервался, повторное подключение не помогло. {details}");
+            }
         }
         let tail = output
             .lines()
@@ -731,38 +733,5 @@ mod tests {
             .any(|p| p == ["-force_key_frames", "expr:gte(t,n_forced*3)"]));
         assert!(!args.contains(&"-r"));
         assert_eq!(video_encoding_args(false), VIDEO_ENCODING_ARGS);
-    }
-}
-
-/// FFmpeg input is always our numeric loopback server, never a public URL.
-pub(crate) fn configure_local_transport(command: &mut Command) {
-    for name in [
-        "http_proxy",
-        "HTTP_PROXY",
-        "https_proxy",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ] {
-        command.env_remove(name);
-    }
-    command.env("no_proxy", "127.0.0.1,localhost,::1");
-    command.env("NO_PROXY", "127.0.0.1,localhost,::1");
-}
-
-#[cfg(test)]
-mod local_transport_tests {
-    use super::*;
-    #[test]
-    fn ffmpeg_loopback_does_not_inherit_proxy() {
-        let mut command = Command::new("ffmpeg");
-        command.env("http_proxy", "http://127.0.0.1:9");
-        configure_local_transport(&mut command);
-        let value = command
-            .get_envs()
-            .find(|(name, _)| *name == std::ffi::OsStr::new("http_proxy"))
-            .unwrap()
-            .1;
-        assert!(value.is_none());
     }
 }

@@ -9,6 +9,8 @@ pub mod embedded;
 mod fx_catalog;
 #[cfg(feature = "fx-stream")]
 mod fx_stream;
+#[cfg(feature = "desktop")]
+mod media_input;
 #[cfg(feature = "fx-stream")]
 pub mod ram_budget;
 #[cfg(feature = "desktop")]

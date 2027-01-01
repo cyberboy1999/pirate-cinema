@@ -116,13 +116,9 @@ fn encode(
         "50000000",
         "-ss",
         &start,
-        "-i",
-        &video.source,
-        "-t",
-        "3",
-        "-map",
-        "0:v:0",
     ]);
+    crate::media_input::append(&mut cmd, &video.source);
+    cmd.args(["-t", "3", "-map", "0:v:0"]);
     if audio < 0 {
         cmd.arg("-an");
     } else {

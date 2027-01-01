@@ -54,15 +54,10 @@ pub fn run(hash: &str, file: &VideoFile, check: &Check) -> Result<String, String
 }
 fn check_source(source: &str, check: &Check, started: Instant) -> Result<String, String> {
     let mut command = std::process::Command::new(web_stream::executable()?);
-    web_stream::configure_local_transport(&mut command);
+    command.args(["-hide_banner", "-nostdin", "-rw_timeout", "60000000"]);
+    crate::media_input::append(&mut command, source);
     command
         .args([
-            "-hide_banner",
-            "-nostdin",
-            "-rw_timeout",
-            "60000000",
-            "-i",
-            source,
             "-t",
             "3",
             "-map",

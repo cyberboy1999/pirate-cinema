@@ -859,7 +859,8 @@ async fn video(State(state): State<Server>, method: Method, headers: HeaderMap) 
                 let bytes = match state.read(start, next).await {
                     Ok(bytes) => bytes,
                     Err(error) => {
-                        #[cfg(test)]
+                        // One diagnostic per failed read; FFmpeg otherwise only sees
+                        // a truncated HTTP response and a generic I/O error.
                         eprintln!("FX HTTP read failed at {start}..{next}: {error}");
                         return Err(error);
                     }
