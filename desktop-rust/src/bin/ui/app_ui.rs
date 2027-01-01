@@ -3,7 +3,10 @@ use pirate_cinema_core::covers::{self, CoverRequest};
 use pirate_cinema_core::history::{
     create_local_backup, CollectionList, HistoryStore, MediaMetadata,
 };
-use pirate_cinema_core::metadata::Movie;
+use pirate_cinema_core::metadata::{CatalogKind, Movie};
+#[path = "genre_shelf.rs"]
+mod genre_shelf;
+use genre_shelf::GenreShelf;
 use pirate_cinema_core::remote_control;
 use pirate_cinema_core::settings::{self, CoverMode, Language, Preferences};
 use pirate_cinema_core::{
@@ -488,6 +491,8 @@ pub fn Home(
     on_browse: EventHandler<()>,
     on_search: EventHandler<()>,
     on_popular: EventHandler<String>,
+    movie_genre: Signal<Option<&'static str>>,
+    series_genre: Signal<Option<&'static str>>,
 ) -> Element {
     let mut popular = use_resource(|| async {
         tokio::task::spawn_blocking(pirate_cinema_core::catalog::popular)
@@ -525,6 +530,9 @@ pub fn Home(
         .cloned()
         .collect::<Vec<_>>();
     let continue_items = recently_played.iter().skip(1).cloned().collect::<Vec<_>>();
+    let genre_cache = pirate_cinema_core::desktop_engine::profile_dir()
+        .ok()
+        .map(|root| root.join("catalog-cache").join("genres"));
 
     rsx! {
         section { class: "screen home-screen",
@@ -753,6 +761,8 @@ pub fn Home(
                     }
                 }
             }
+            GenreShelf { kind: CatalogKind::Movie, language, selection: movie_genre, cache_dir: genre_cache.clone(), on_popular }
+            GenreShelf { kind: CatalogKind::Series, language, selection: series_genre, cache_dir: genre_cache, on_popular }
         }
     }
 }

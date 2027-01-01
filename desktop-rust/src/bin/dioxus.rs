@@ -513,6 +513,9 @@ fn App() -> Element {
     let mut save_status = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut metadata_status = use_signal(String::new);
+    // Retain selected genres when a Home title opens Search and the user returns.
+    let movie_genre = use_signal(|| None::<&'static str>);
+    let series_genre = use_signal(|| None::<&'static str>);
     let mut add_already_exists = use_signal(|| None::<bool>);
     let mut pending_duplicate = use_signal(|| None::<(SearchResult, bool)>);
     let mut pending_playback = use_signal(|| None::<PendingPlayback>);
@@ -2188,6 +2191,8 @@ fn App() -> Element {
                                     on_collection: toggle_collection,
                                     on_browse: move |_| page.set(Page::Library),
                                     on_search: move |_| page.set(Page::Search),
+                                    movie_genre,
+                                    series_genre,
                                     on_popular: move |title: String| {
                                         query.set(title);
                                         run_search();

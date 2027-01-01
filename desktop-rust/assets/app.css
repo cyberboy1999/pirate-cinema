@@ -3114,6 +3114,15 @@ svg {
 :root .popular-artwork img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 :root .popular-poster strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
 :root .popular-poster:focus-visible { outline: 2px solid white; outline-offset: 5px; }
+.genre-shelf-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.genre-options { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-inline: contain; padding: 3px 3px 12px; margin-bottom: 6px; }
+.genre-option { flex: 0 0 auto; white-space: nowrap; }
+.genre-shelf .popular-artwork .poster-fallback { min-height: 100%; }
+@media (max-width: 760px) {
+  .genre-shelf .shelf-head { flex-wrap: wrap; }
+  .genre-shelf-status { justify-content: flex-start; }
+}
+
 
 .search-source-select {
   flex: 0 0 auto;

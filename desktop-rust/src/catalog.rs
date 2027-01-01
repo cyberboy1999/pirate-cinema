@@ -3,6 +3,11 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
+mod genres;
+pub use genres::{
+    genre_catalog, genre_options, CatalogKind, GenreCatalog, GenreOption, GenreSource,
+};
+
 const CINEMETA: &str = "https://v3-cinemeta.strem.io";
 const WIKIDATA: &str = "https://query.wikidata.org/sparql";
 const IMDB_SUGGEST: &str = "https://sg.media-imdb.com/suggests";
