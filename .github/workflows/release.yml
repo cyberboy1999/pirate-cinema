@@ -134,9 +134,9 @@ jobs:
         shell: pwsh
         run: |
           $version=(Select-String desktop-rust/Cargo.toml -Pattern '^version = "(.+)"$').Matches.Groups[1].Value
-          $previous = Join-Path $env:RUNNER_TEMP 'Pirate-Cinema-Setup-1.0.3-win-x64.exe'
-          curl.exe -fL --retry 3 'https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.3/Pirate-Cinema-Setup-1.0.3-win-x64.exe' -o $previous
-          if ($LASTEXITCODE -ne 0) { throw 'Published v1.0.3 download failed' }
+          $previous = Join-Path $env:RUNNER_TEMP 'Pirate-Cinema-Setup-1.0.4-win-x64.exe'
+          curl.exe -fL --retry 3 'https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.4/Pirate-Cinema-Setup-1.0.4-win-x64.exe' -o $previous
+          if ($LASTEXITCODE -ne 0) { throw 'Published v1.0.4 download failed' }
           ./scripts/smoke_windows_package.ps1 -Installer "Pirate-Cinema-Setup-$version-win-x64.exe" -ExpectedVersion $version -PreviousInstaller $previous
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

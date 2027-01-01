@@ -38,7 +38,7 @@ def check(profile, mode, snapshot):
         rows = db.execute("SELECT file_name,file_path,first_played_at,playback_timecode,playback_duration,is_watched,last_played_at,launch_count FROM media_file_history WHERE torrent_hash=? AND file_index=1", (owned,)).fetchall()
         assert len(rows) == 1, "exact history entry missing or duplicated"
         name, file_path, first, position, duration, watched, last, launches = rows[0]
-        # Both published v1.0.3 and the candidate mark a file viewed when
+        # Both published v1.0.4 and the candidate mark a file viewed when
         # playback is launched, not at an end-of-media threshold. Preserve
         # the user's cleared marker exactly until the actual Resume click.
         expected_watched = int(mode == "resumed")

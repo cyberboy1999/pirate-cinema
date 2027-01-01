@@ -14,10 +14,10 @@ $provenance = Get-Content -LiteralPath (Join-Path (Split-Path $Installer) 'prove
 if ($provenance.name -ne [IO.Path]::GetFileName($Installer) -or $provenance.source -ne $env:GITHUB_SHA -or (Get-FileHash -LiteralPath $Installer).Hash -ne $provenance.sha256) { throw 'Installer provenance mismatch' }
 # A pinned, published stable artifact is the input to the upgrade, never a rebuild.
 $PreviousInstaller = (Resolve-Path -LiteralPath $PreviousInstaller).Path
-if ([IO.Path]::GetFileName($PreviousInstaller) -ne 'Pirate-Cinema-Setup-1.0.3-win-x64.exe' -or
-    (Get-Item -LiteralPath $PreviousInstaller).Length -ne 56441715 -or
-    (Get-FileHash -LiteralPath $PreviousInstaller).Hash -ne '3E0B89F1ABB544817960FFC6AB7CB7870386E8B072589A8E421423850CB7FBA5') {
-    throw 'Published v1.0.3 installer identity mismatch'
+if ([IO.Path]::GetFileName($PreviousInstaller) -ne 'Pirate-Cinema-Setup-1.0.4-win-x64.exe' -or
+    (Get-Item -LiteralPath $PreviousInstaller).Length -ne 56517160 -or
+    (Get-FileHash -LiteralPath $PreviousInstaller).Hash -ne 'AE3AB5FC56EF1AEAAEA116F9A7C2C7E3884C12D4E9E078447D1B252582E37F1B') {
+    throw 'Published v1.0.4 installer identity mismatch'
 }
 $registry = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PirateCinema'
 if (Test-Path $registry) { throw 'Runner has an existing installation; refusing to overwrite it' }
@@ -194,7 +194,7 @@ function Invoke-GenreSmoke {
 }
 
 try {
-    Install-Package $PreviousInstaller '1.0.3'
+    Install-Package $PreviousInstaller '1.0.4'
     $stableExeHash = (Get-FileHash -LiteralPath $exe).Hash
     New-OwnedFixture
     # Test the supported portable-data path under the real install directory;
@@ -212,7 +212,7 @@ try {
     Invoke-PlaybackSmoke 'resume' ([int]$saved)
     & $python -B $upgradeScript resumed $upgradeProfile $snapshot
     if ($LASTEXITCODE -ne 0) { throw 'Candidate lost old profile data after actual Resume' }
-    Write-Output 'PASS: published v1.0.3 upgraded in-place; actual playback resumed at old saved position; settings, library, metadata and favorite retained.'
+    Write-Output 'PASS: published v1.0.4 upgraded in-place; actual playback resumed at old saved position; settings, library, metadata and favorite retained.'
     Stop-OwnedSeeder
 
     # Preserve the existing fresh-profile decode/backward-seek/restart gate.
