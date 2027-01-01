@@ -444,6 +444,7 @@ mod merkle;
 pub mod metrics;
 pub mod operation;
 pub mod peer;
+pub mod proxy_transport;
 mod peer_pool;
 mod piece;
 pub mod piece_picker;
