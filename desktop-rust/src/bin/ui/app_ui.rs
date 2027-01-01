@@ -6,7 +6,7 @@ use pirate_cinema_core::history::{
 use pirate_cinema_core::metadata::{CatalogKind, Movie};
 #[path = "genre_shelf.rs"]
 mod genre_shelf;
-use genre_shelf::GenreShelf;
+use genre_shelf::{GenreShelf, PopularShelf};
 use pirate_cinema_core::remote_control;
 use pirate_cinema_core::settings::{self, CoverMode, Language, Preferences};
 use pirate_cinema_core::{
@@ -494,11 +494,6 @@ pub fn Home(
     movie_genre: Signal<Option<&'static str>>,
     series_genre: Signal<Option<&'static str>>,
 ) -> Element {
-    let mut popular = use_resource(|| async {
-        tokio::task::spawn_blocking(pirate_cinema_core::catalog::popular)
-            .await
-            .unwrap_or_else(|error| Err(error.to_string()))
-    });
     let cover_mode = use_context::<Signal<CoverMode>>();
     let available = cards.clone();
     let recently_played = recent
@@ -708,40 +703,8 @@ pub fn Home(
                 }
             }
 
-            section { class: "shelf",
-                div { class: "shelf-head",
-                    h2 { {language.pick("Популярные фильмы", "Popular movies")} }
-                    span { class: "meta-pill", "Cinemeta" }
-                }
-                match popular.read().as_ref() {
-                    None => rsx! { p { class: "hint", {language.pick("Загрузка фильмов…", "Loading movies…")} } },
-                    Some(Err(_)) => rsx! {
-                        button { class: "button secondary", onclick: move |_| popular.restart(),
-                            {language.pick("Повторить загрузку", "Retry loading")}
-                        }
-                    },
-                    Some(Ok(movies)) => rsx! {
-                        div { class: "shelf-rail posters popular-shelf",
-                            for movie in movies.iter().take(18) {
-                                article { class: "media-card", key: "popular-{movie.id}",
-                                    button { class: "popular-poster", title: "{movie.title}",
-                                        onclick: { let title = movie.title.clone(); move |_| on_popular.call(title.clone()) },
-                                        if let Some(poster) = &movie.poster_url {
-                                            span { class: "media-poster popular-artwork",
-                                                img { src: "{poster}", alt: "{movie.title}", loading: "lazy", decoding: "async" }
-                                            }
-                                        }
-                                        div { class: "media-copy",
-                                            span { class: "media-title", "{movie.title}" }
-                                            if let Some(year) = movie.year { small { class: "media-subtitle", "{year}" } }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                }
-            }
+            PopularShelf { kind: CatalogKind::Movie, language, cache_dir: genre_cache.clone(), on_popular }
+            PopularShelf { kind: CatalogKind::Series, language, cache_dir: genre_cache.clone(), on_popular }
             if !favorites.is_empty() {
                 section { class: "shelf",
                     div { class: "shelf-head",

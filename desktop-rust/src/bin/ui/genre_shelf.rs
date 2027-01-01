@@ -49,17 +49,6 @@ pub fn GenreShelf(
             .flatten()
         }
     });
-    let title_cache_dir = cache_dir.clone();
-    let cached_titles = use_resource(move || {
-        let path = title_cache_dir.clone();
-        async move {
-            tokio::task::spawn_blocking(move || {
-                metadata::cached_genre_russian_titles(path.as_deref())
-            })
-            .await
-            .unwrap_or_default()
-        }
-    });
     let titles_dir = cache_dir.clone();
     let catalog = use_resource(move || {
         let cache_dir = cache_dir.clone();
@@ -90,47 +79,26 @@ pub fn GenreShelf(
             Some((choice, result))
         }
     });
-    // Keep an already painted label map during chip changes: a canceled or
-    // pending resource must not briefly replace Russian cards with English.
-    let mut known_titles = use_signal(metadata::GenreTitles::new);
-    let _localized = use_resource(move || {
-        let path = titles_dir.clone();
-        async move {
-            let choice = GenreRequest {
-                genre: selection()?,
-                generation: revision().0,
-                force: revision().1,
-            };
-            // Only the settled list for this selection can launch localization.
-            let ids = {
-                let loaded = catalog.read();
-                let (_, result) = loaded
-                    .as_ref()
-                    .and_then(Option::as_ref)
-                    .filter(|(request, _)| *request == choice)?;
-                result
-                    .as_ref()
-                    .ok()?
-                    .items
-                    .iter()
-                    .map(|item| item.id.clone())
-                    .collect::<Vec<_>>()
-            };
-            let permit = GENRE_TITLE_WORKER
-                .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(1)))
-                .clone()
-                .acquire_owned()
-                .await
-                .ok()?;
-            let labels = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                metadata::genre_russian_titles(&ids, path.as_deref())
-            })
-            .await
-            .unwrap_or_default();
-            known_titles.set(labels);
-            Some(())
-        }
+    let (cached_titles, known_titles) = use_shelf_titles(titles_dir, move || {
+        let choice = GenreRequest {
+            genre: selection()?,
+            generation: revision().0,
+            force: revision().1,
+        };
+        let loaded = catalog.read();
+        let (_, result) = loaded
+            .as_ref()
+            .and_then(Option::as_ref)
+            .filter(|(request, _)| *request == choice)?;
+        Some(
+            result
+                .as_ref()
+                .ok()?
+                .items
+                .iter()
+                .map(|item| item.id.clone())
+                .collect(),
+        )
     });
     let title_preview = cached_titles.read();
     let title_result = known_titles.read();
@@ -204,36 +172,191 @@ pub fn GenreShelf(
                 match result {
                     None => rsx! { p { class: "hint", "aria-live": "polite", {language.pick("Загрузка подборки…", "Loading collection…")} } },
                     Some(Err(reason)) => rsx! { p { class: "hint", "aria-live": "polite", {language.pick("Подборка недоступна. Нажмите «Обновить».", "Collection unavailable. Select Refresh.")} " ({reason})" } },
-                    Some(Ok(list)) => rsx! {
-                        div { class: "shelf-rail posters popular-shelf",
-                            for movie in &list.items {
-                                {
-                                    // Labels are keyed by IMDb identity, never card index or
-                                    // selection; even a late previous result cannot rename
-                                    // a different movie. English UI still uses Russian names
-                                    // just like Popular. Keep the original in the tooltip.
-                                    let display = title_result.get(&movie.id)
-                                        .or_else(|| title_preview.as_ref().and_then(|labels| labels.get(&movie.id)))
-                                        .cloned().unwrap_or_else(|| movie.title.clone());
-                                    rsx! {
-                                    article { class: "media-card", key: "{movie.id}",
-                                        button { class: "popular-poster", title: "{movie.original_title}", "aria-label": "{display}",
-                                            onclick: { let title = display.clone(); move |_| on_popular.call(title.clone()) },
-                                            span { class: "media-poster popular-artwork",
-                                                {poster_art(movie.poster_url.as_deref(), &display, 30)}
-                                            }
-                                            div { class: "media-copy",
-                                                span { class: "media-title", "{display}" }
-                                                if let Some(year) = movie.year { small { class: "media-subtitle", "{year}" } }
-                                            }
-                                        }
-                                    }
-                                    }
+                    Some(Ok(list)) => shelf_rail(&list.items, 50, &title_result, title_preview.as_ref(), on_popular),
+
+                }
+            }
+        }
+    }
+}
+
+// All four Home shelves use one label worker and the same disk cache. A
+// canceled resource keeps its permit inside the blocking HTTP worker.
+fn use_shelf_titles(
+    path: Option<PathBuf>,
+    ids: impl Fn() -> Option<Vec<String>> + Copy + 'static,
+) -> (
+    Resource<metadata::GenreTitles>,
+    Signal<metadata::GenreTitles>,
+) {
+    let title_cache_dir = path.clone();
+    let cached_titles = use_resource(move || {
+        let path = title_cache_dir.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                metadata::cached_genre_russian_titles(path.as_deref())
+            })
+            .await
+            .unwrap_or_default()
+        }
+    });
+    let mut known_titles = use_signal(metadata::GenreTitles::new);
+    let _localized = use_resource(move || {
+        let path = path.clone();
+        async move {
+            let ids = ids()?;
+            let permit = GENRE_TITLE_WORKER
+                .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(1)))
+                .clone()
+                .acquire_owned()
+                .await
+                .ok()?;
+            let labels = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                metadata::genre_russian_titles(&ids, path.as_deref())
+            })
+            .await
+            .unwrap_or_default();
+            known_titles.set(labels);
+            Some(())
+        }
+    });
+    (cached_titles, known_titles)
+}
+
+fn shelf_rail(
+    items: &[metadata::Movie],
+    limit: usize,
+    labels: &metadata::GenreTitles,
+    preview: Option<&metadata::GenreTitles>,
+    on_popular: EventHandler<String>,
+) -> Element {
+    rsx! {
+        div { class: "shelf-rail posters popular-shelf",
+            for movie in items.iter().take(limit) {
+                {
+                    // Russian display matches Popular regardless of UI language;
+                    // retain original identity/title in the underlying metadata and tooltip.
+                    let display = labels.get(&movie.id)
+                        .or_else(|| preview.and_then(|labels| labels.get(&movie.id)))
+                        .cloned().unwrap_or_else(|| movie.title.clone());
+                    rsx! {
+                        article { class: "media-card", key: "{movie.id}",
+                            button { class: "popular-poster", title: "{movie.original_title}", "aria-label": "{display}",
+                                onclick: { let title = display.clone(); move |_| on_popular.call(title.clone()) },
+                                span { class: "media-poster popular-artwork",
+                                    {poster_art(movie.poster_url.as_deref(), &display, 30)}
+                                }
+                                div { class: "media-copy",
+                                    span { class: "media-title", "{display}" }
+                                    if let Some(year) = movie.year { small { class: "media-subtitle", "{year}" } }
                                 }
                             }
                         }
-                    },
+                    }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn PopularShelf(
+    kind: CatalogKind,
+    language: Language,
+    cache_dir: Option<PathBuf>,
+    on_popular: EventHandler<String>,
+) -> Element {
+    const VISIBLE: usize = 18;
+    let mut revision = use_signal(|| 0_u64);
+    let preview_dir = cache_dir.clone();
+    let cached = use_resource(move || {
+        let path = preview_dir.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                metadata::cached_popular_shelf_catalog(kind, path.as_deref())
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+    });
+    let titles_dir = cache_dir.clone();
+    let catalog = use_resource(move || {
+        let path = cache_dir.clone();
+        async move {
+            let generation = revision();
+            let permit = GENRE_WORKERS
+                .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(2)))
+                .clone()
+                .acquire_owned()
+                .await
+                .ok()?;
+            let result = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                metadata::popular_shelf_catalog(kind, path.as_deref(), generation != 0)
+            })
+            .await
+            .unwrap_or_else(|_| Err("Cinemeta worker interrupted".into()));
+            Some((generation, result))
+        }
+    });
+    let (cached_titles, known_titles) = use_shelf_titles(titles_dir, move || {
+        let loaded = catalog.read();
+        let (_, result) = loaded
+            .as_ref()
+            .and_then(Option::as_ref)
+            .filter(|(generation, _)| *generation == revision())?;
+        // Never translate the invisible tail of Popular or request one label per card.
+        Some(
+            result
+                .as_ref()
+                .ok()?
+                .items
+                .iter()
+                .take(VISIBLE)
+                .map(|item| item.id.clone())
+                .collect(),
+        )
+    });
+    let loaded = catalog.read();
+    let actual = loaded
+        .as_ref()
+        .and_then(Option::as_ref)
+        .filter(|(generation, _)| *generation == revision())
+        .map(|(_, result)| result);
+    let cached_list = cached.read();
+    let labels = known_titles.read();
+    let preview_labels = cached_titles.read();
+    let result = actual
+        .and_then(|result| result.as_ref().ok())
+        .or_else(|| cached_list.as_ref().and_then(Option::as_ref));
+    let heading = match kind {
+        CatalogKind::Movie => language.pick("Популярные фильмы", "Popular movies"),
+        CatalogKind::Series => language.pick("Популярные сериалы", "Popular series"),
+    };
+    let badge = match result.map(|list| list.source) {
+        Some(GenreSource::Cached) => language.pick("Cinemeta · кеш", "Cinemeta · cache"),
+        Some(GenreSource::Stale) if actual.is_none() => {
+            language.pick("Cinemeta · обновление", "Cinemeta · updating")
+        }
+        Some(GenreSource::Stale) => language.pick("Офлайн-копия Cinemeta", "Offline Cinemeta copy"),
+        _ => "Cinemeta",
+    };
+    rsx! {
+        section { class: "shelf popular-home-shelf",
+            div { class: "shelf-head",
+                h2 { "{heading}" }
+                span { class: "meta-pill", "{badge}" }
+            }
+            if let Some(list) = result {
+                {shelf_rail(&list.items, VISIBLE, &labels, preview_labels.as_ref(), on_popular)}
+            } else if let Some(Err(_)) = actual {
+                button { class: "button secondary", onclick: move |_| revision.set(revision().wrapping_add(1)),
+                    {language.pick("Повторить загрузку", "Retry loading")}
+                }
+            } else {
+                p { class: "hint", {language.pick("Загрузка…", "Loading…")} }
             }
         }
     }
@@ -297,6 +420,84 @@ mod tests {
         })
         .await
         .expect("selected cached genre title should render without network")
+    }
+
+    #[component]
+    fn PopularTestHome(cache_dir: PathBuf) -> Element {
+        rsx! {
+            PopularShelf { kind: CatalogKind::Movie, language: Language::English, cache_dir: Some(cache_dir.clone()), on_popular: move |_: String| {} }
+            PopularShelf { kind: CatalogKind::Series, language: Language::English, cache_dir: Some(cache_dir), on_popular: move |_: String| {} }
+        }
+    }
+
+    #[test]
+    fn popular_movies_and_series_paint_cached_russian_labels_and_original_fallback() {
+        let cache = tempfile::tempdir().unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let mut labels = serde_json::Map::new();
+        for (kind, group) in [("movie", 1), ("series", 2)] {
+            let cards = (1..=20)
+                .map(|index| {
+                    let id = format!("tt{group}{index:02}");
+                    let title = format!("Popular {kind} {index}");
+                    let localized = (index == 1).then(|| {
+                        if group == 1 {
+                            "Русский фильм"
+                        } else {
+                            "Русский сериал"
+                        }
+                    });
+                    if index <= 18 {
+                        labels.insert(
+                            id.clone(),
+                            serde_json::json!({"checked_at":now,"title":localized}),
+                        );
+                    }
+                    serde_json::json!({"id":id,"title":title,"original_title":title,
+                    "year":2025,"rating":null,"poster_url":null,"overview":null,"genres":[]})
+                })
+                .collect::<Vec<_>>();
+            std::fs::write(
+                cache.path().join(format!("popular-{kind}.json")),
+                serde_json::json!({"fetched_at":now,"items":cards}).to_string(),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            cache.path().join("russian-titles-v1.json"),
+            serde_json::Value::Object(labels).to_string(),
+        )
+        .unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut dom = VirtualDom::new_with_props(
+                PopularTestHome,
+                PopularTestHomeProps {
+                    cache_dir: cache.path().to_owned(),
+                },
+            );
+            let initial = dom.rebuild_to_vec().edits;
+            assert!(contains_text(&initial, "Popular movies"));
+            assert!(contains_text(&initial, "Popular series"));
+            let observed = wait_titles(
+                &mut dom,
+                &[
+                    "Русский фильм",
+                    "Русский сериал",
+                    "Popular movie 18",
+                    "Popular series 18",
+                ],
+            )
+            .await;
+            assert!(!contains_text(&observed, "Popular movie 19"));
+            assert!(!contains_text(&observed, "Popular series 19"));
+        });
     }
 
     #[test]

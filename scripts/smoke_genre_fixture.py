@@ -15,6 +15,12 @@ CATALOGS = {
     "/catalog/series/top/genre=Reality-TV.json": ("series", "Reality-TV", 4),
     "/catalog/movie/top/genre=Comedy.json": ("movie", "Comedy", 5),
 }
+# Same IMDb identities deliberately overlap the default genres. The two
+# Popular shelves display 18 of 20 entries and must reuse shared labels.
+POPULAR = {
+    "/catalog/movie/top.json": CATALOGS["/catalog/movie/top/genre=Action.json"],
+    "/catalog/series/top.json": CATALOGS["/catalog/series/top/genre=Drama.json"],
+}
 
 
 def payload(kind, genre, group):
@@ -61,11 +67,11 @@ def serve(profile):
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path in CATALOGS:
+            if self.path in CATALOGS or self.path in POPULAR:
                 with log.open("a", encoding="ascii") as out:
                     out.write(self.path + "\n")
-                kind, genre, group = CATALOGS[self.path]
-                if genre == "Action":
+                kind, genre, group = (CATALOGS | POPULAR)[self.path]
+                if self.path in CATALOGS and genre == "Action":
                     time.sleep(2.5)
                 if genre == "Comedy":
                     time.sleep(1.5)
@@ -104,8 +110,8 @@ def verify(profile):
     paths = (pathlib.Path(profile) / "genre-requests.log").read_text(encoding="ascii").splitlines()
     # Both defaults are requested once; selected kind/genre pairs are distinct.
     # Returning Home and switching back to a fresh cache may not refetch them.
-    assert sorted(paths) == sorted(CATALOGS), f"Unexpected owned genre request counts: {paths}"
-    print("PASS: exactly five owned genre metadata HTTP requests; no repeat on Home/cache")
+    assert sorted(paths) == sorted(CATALOGS | POPULAR), f"Unexpected owned Home request counts: {paths}"
+    print("PASS: exactly five genre and two Popular metadata HTTP requests; no repeat on Home/cache")
 
 
 def verify_titles(profile):
@@ -113,13 +119,17 @@ def verify_titles(profile):
     batches = (profile / "genre-title-requests.log").read_text(encoding="ascii").splitlines()
     expected = [set(row["id"] for row in payload(*values)["metas"])
                 for values in CATALOGS.values() if values[1] != "Comedy"]
-    actual = [set(batch.split(",")) for batch in batches]
-    assert len(actual) == len(expected) and all(ids in actual for ids in expected), f"Unexpected localization batches: {batches}"
+    actual = [batch.split(",") for batch in batches]
+    all_ids = [id for batch in actual for id in batch]
+    # The Popular and default genre shelves have overlapping identities.
+    # Either may finish first; only missing visible IDs may be queried.
+    assert 4 <= len(actual) <= 6 and all(0 < len(batch) <= 50 for batch in actual), f"Unexpected localization batches: {batches}"
+    assert len(all_ids) == len(set(all_ids)) == 80 and set(all_ids) == set().union(*expected), f"Repeated/missing localization IDs: {batches}"
     cache = json.loads((profile / "catalog-cache/genres/russian-titles-v1.json").read_text(encoding="utf-8"))
     assert "tt999998" not in cache
     assert len(cache) == 80 and cache["tt0100001"]["title"] == "Проверка Action 01"
     assert cache["tt0100020"]["title"] is None
-    print("PASS: four batched Russian title requests; shared persistent positive/negative cache")
+    print("PASS: shared batched Russian labels, exactly 80 unique IDs across all four shelves; persistent positive/negative cache")
 
 
 if __name__ == "__main__":

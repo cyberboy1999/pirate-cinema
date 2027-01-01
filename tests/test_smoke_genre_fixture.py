@@ -8,7 +8,7 @@ import time
 import unittest
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from scripts.smoke_genre_fixture import CATALOGS, label_payload, payload, verify, verify_titles
+from scripts.smoke_genre_fixture import CATALOGS, POPULAR, label_payload, payload, verify, verify_titles
 
 
 class GenreFixtureTest(unittest.TestCase):
@@ -47,7 +47,7 @@ class GenreFixtureTest(unittest.TestCase):
                         with urllib.request.urlopen(base + route, timeout=5) as response:
                             return response.read()
                     with ThreadPoolExecutor(max_workers=5) as pool:
-                        for result in pool.map(get, CATALOGS):
+                        for result in pool.map(get, CATALOGS | POPULAR):
                             self.assertIn(b'"metas"', result)
                     verify(profile)
                     # Query each real synthetic batch via HTTP, then ensure the

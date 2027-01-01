@@ -169,22 +169,52 @@ pub fn genre_catalog(
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_secs());
-    load_genre_catalog(kind, genre, cache, force, now, |url| {
-        // Only the explicit hosted package GUI test can substitute a loopback
-        // metadata fixture. No arbitrary host, path, redirect or proxy is permitted.
-        if let Some(port) = hosted_fixture_port()? {
-            let client: ureq::Agent = ureq::Agent::config_builder()
-                .timeout_global(Some(std::time::Duration::from_secs(5)))
-                .proxy(None)
-                .max_redirects(0)
-                .build()
-                .into();
-            let route = url.strip_prefix(CINEMETA).ok_or("Invalid genre route")?;
-            safe_genre_json(&client, &format!("http://127.0.0.1:{port}{route}"))
-        } else {
-            safe_genre_json(&agent(), url)
-        }
-    })
+    load_genre_catalog(kind, genre, cache, force, now, fetch_home_catalog)
+}
+
+/// Popular movies and series on Home use the same metadata-only bounded
+/// cache/timeout as genre shelves. The older rich popular() API is unchanged.
+pub fn popular_shelf_catalog(
+    kind: CatalogKind,
+    cache: Option<&Path>,
+    force: bool,
+) -> Result<GenreCatalog, String> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs());
+    load_popular_shelf(kind, cache, force, now, fetch_home_catalog)
+}
+
+fn popular_path(kind: CatalogKind, cache: Option<&Path>) -> Option<std::path::PathBuf> {
+    cache.map(|dir| dir.join(format!("popular-{}.json", kind.slug())))
+}
+
+fn load_popular_shelf(
+    kind: CatalogKind,
+    cache: Option<&Path>,
+    force: bool,
+    now: u64,
+    fetch: impl FnOnce(&str) -> Result<Value, String>,
+) -> Result<GenreCatalog, String> {
+    let url = format!("{CINEMETA}/catalog/{}/top.json", kind.slug());
+    load_home_catalog(kind, &url, popular_path(kind, cache), force, now, fetch)
+}
+
+fn fetch_home_catalog(url: &str) -> Result<Value, String> {
+    // Only the explicit hosted package GUI test can substitute a loopback
+    // metadata fixture. No arbitrary host, path, redirect or proxy is permitted.
+    if let Some(port) = hosted_fixture_port()? {
+        let client: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(5)))
+            .proxy(None)
+            .max_redirects(0)
+            .build()
+            .into();
+        let route = url.strip_prefix(CINEMETA).ok_or("Invalid catalog route")?;
+        safe_genre_json(&client, &format!("http://127.0.0.1:{port}{route}"))
+    } else {
+        safe_genre_json(&agent(), url)
+    }
 }
 
 fn safe_genre_json(client: &ureq::Agent, url: &str) -> Result<Value, String> {
@@ -239,7 +269,18 @@ pub fn cached_genre_catalog(
 ) -> Option<GenreCatalog> {
     genre_url(kind, genre).ok()?;
     let path = cache?.join(format!("{}-{}.json", kind.slug(), genre));
-    let entry = read_cache(&path)?;
+    cached_home_catalog(&path)
+}
+
+pub fn cached_popular_shelf_catalog(
+    kind: CatalogKind,
+    cache: Option<&Path>,
+) -> Option<GenreCatalog> {
+    cached_home_catalog(&popular_path(kind, cache)?)
+}
+
+fn cached_home_catalog(path: &Path) -> Option<GenreCatalog> {
+    let entry = read_cache(path)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let source = if now
         .checked_sub(entry.fetched_at)
@@ -265,6 +306,17 @@ fn load_genre_catalog(
 ) -> Result<GenreCatalog, String> {
     let url = genre_url(kind, genre)?;
     let path = cache.map(|dir| dir.join(format!("{}-{}.json", kind.slug(), genre)));
+    load_home_catalog(kind, &url, path, force, now, fetch)
+}
+
+fn load_home_catalog(
+    kind: CatalogKind,
+    url: &str,
+    path: Option<std::path::PathBuf>,
+    force: bool,
+    now: u64,
+    fetch: impl FnOnce(&str) -> Result<Value, String>,
+) -> Result<GenreCatalog, String> {
     let cached = path.as_deref().and_then(read_cache);
     if !force {
         if let Some(entry) = cached.as_ref().filter(|entry| {
@@ -277,7 +329,7 @@ fn load_genre_catalog(
             });
         }
     }
-    match fetch(&url).and_then(|value| parse_genre_catalog(kind, &value)) {
+    match fetch(url).and_then(|value| parse_genre_catalog(kind, &value)) {
         Ok(items) => {
             if let Some(path) = path {
                 let entry = CacheEntry {
@@ -354,6 +406,58 @@ mod tests {
             .source,
             GenreSource::Cached
         );
+    }
+
+    #[test]
+    fn popular_shelves_preserve_metadata_and_isolate_cache_from_genres() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = Some(temp.path());
+        let movie = load_popular_shelf(CatalogKind::Movie, cache, false, 1, |url| {
+            assert_eq!(url, "https://v3-cinemeta.strem.io/catalog/movie/top.json");
+            Ok(json!({"metas":[{"id":"tt123", "name":"Original film", "type":"movie",
+                "releaseInfo":"2025", "description":"Useful description", "poster":"https://example.test/a.jpg",
+                "imdbRating":"8.5"}]}))
+        }).unwrap();
+        assert_eq!(movie.items[0].original_title, "Original film");
+        assert_eq!(
+            movie.items[0].overview.as_deref(),
+            Some("Useful description")
+        );
+        assert_eq!(movie.items[0].rating, Some(8.5));
+        assert_eq!(movie.items[0].year, Some(2025));
+        assert_eq!(
+            cached_popular_shelf_catalog(CatalogKind::Movie, cache)
+                .unwrap()
+                .items,
+            movie.items
+        );
+        assert!(cached_popular_shelf_catalog(CatalogKind::Series, cache).is_none());
+        assert!(cached_genre_catalog(CatalogKind::Movie, "Action", cache).is_none());
+        let series = load_popular_shelf(CatalogKind::Series, cache, false, 2, |url| {
+            assert_eq!(url, "https://v3-cinemeta.strem.io/catalog/series/top.json");
+            Ok(fixture("series", "tt456"))
+        })
+        .unwrap();
+        assert_ne!(series.items, movie.items);
+        assert_eq!(
+            load_popular_shelf(CatalogKind::Movie, cache, false, 2, |_| panic!(
+                "fresh popular must not refetch"
+            ))
+            .unwrap()
+            .source,
+            GenreSource::Cached
+        );
+        let offline =
+            load_popular_shelf(
+                CatalogKind::Movie,
+                cache,
+                true,
+                3,
+                |_| Err("offline".into()),
+            )
+            .unwrap();
+        assert_eq!(offline.source, GenreSource::Stale);
+        assert_eq!(offline.items, movie.items);
     }
 
     #[test]

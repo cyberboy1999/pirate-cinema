@@ -14,6 +14,14 @@ const shelf = heading => [...document.querySelectorAll('.home-screen .genre-shel
     .find(node => node.querySelector('h2')?.textContent.trim() === heading);
 const movies = () => shelf("Movies by genre");
 const series = () => shelf("Series by genre");
+const popularShelf = heading => [...document.querySelectorAll('.home-screen .popular-home-shelf')]
+    .find(node => node.querySelector('h2')?.textContent.trim() === heading);
+const popularMovies = () => popularShelf("Popular movies");
+const popularSeries = () => popularShelf("Popular series");
+const popularLocalized = (which, genre) =>
+    which()?.querySelectorAll('.shelf-rail .media-card').length === 18
+    && which()?.querySelector('button[title="QA ' + genre + ' 01"] .media-title')?.textContent.trim() === 'Проверка ' + genre + ' 01'
+    && which()?.querySelector('button[title="QA ' + genre + ' 18"] .media-title')?.textContent.trim() === 'Проверка ' + genre + ' 18';
 const chip = (which, name) => [...(which()?.querySelectorAll('button.genre-option') || [])]
     .find(node => node.textContent.trim() === name);
 const has = (which, name) => !!which()?.querySelector('.media-card button[title="' + name + '"]');
@@ -28,7 +36,7 @@ let stage = "home";
 try {
     await wait("Home and two default shelves", () =>
         !document.hidden && document.querySelector('.nav-item.active[title="Home"]')
-        && movies() && series() && selected(movies, "Action") && selected(series, "Drama"));
+        && movies() && series() && popularMovies() && popularSeries() && selected(movies, "Action") && selected(series, "Drama"));
     mark("genres_home_visible");
     stage = "defaults";
     await wait("expired cache displayed before update", () => has(movies, "QA stale Action")
@@ -38,6 +46,8 @@ try {
     mark("genres_defaults_loaded");
     stage = "titles";
     await wait("Russian defaults and untranslated fallback in English UI", () => localized(movies, "Action") && localized(series, "Drama"));
+    await wait("both Popular shelves localized and exactly 18 visible", () => popularLocalized(popularMovies, "Action") && popularLocalized(popularSeries, "Drama"));
+    mark("genres_popular_titles_localized");
 
     stage = "movie";
     chip(movies, "Sci-Fi").click();
@@ -85,7 +95,8 @@ try {
     document.querySelector('.nav-item[title="Library"]').click();
     await wait("Library", () => document.querySelector('.library-screen') && !document.querySelector('.home-screen'));
     document.querySelector('.nav-item[title="Home"]').click();
-    await wait("Home selection and cached Russian labels restored", () => localized(movies, "Sci-Fi") && localized(series, "Reality-TV"));
+    await wait("Home selection and cached Russian labels restored", () => localized(movies, "Sci-Fi") && localized(series, "Reality-TV")
+        && popularLocalized(popularMovies, "Action") && popularLocalized(popularSeries, "Drama"));
     mark("genres_return_verified");
     mark("genres_passed");
 } catch (error) {

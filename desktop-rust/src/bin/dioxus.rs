@@ -2430,6 +2430,7 @@ async fn smoke_genre_home() {
                 | "genres_movie_loaded"
                 | "genres_series_loaded"
                 | "genres_titles_localized"
+                | "genres_popular_titles_localized"
                 | "genres_scroll_verified"
                 | "genres_switch_verified"
                 | "genres_return_verified" => smoke_trace(&event),

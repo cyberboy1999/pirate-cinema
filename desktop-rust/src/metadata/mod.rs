@@ -4,8 +4,9 @@ pub mod providers;
 use crate::catalog;
 pub use crate::catalog::{
     cache_popular, cache_popular_series, cache_poster, cached_genre_catalog,
-    cached_genre_russian_titles, cached_popular, cached_popular_series, cached_poster,
-    genre_catalog, genre_options, genre_russian_titles, CatalogKind, GenreCatalog, GenreOption,
+    cached_genre_russian_titles, cached_popular, cached_popular_series,
+    cached_popular_shelf_catalog, cached_poster, genre_catalog, genre_options,
+    genre_russian_titles, popular_shelf_catalog, CatalogKind, GenreCatalog, GenreOption,
     GenreSource, GenreTitles, Movie,
 };
 pub use models::{

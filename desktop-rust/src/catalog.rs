@@ -7,8 +7,8 @@ mod genre_titles;
 mod genres;
 pub use genre_titles::{cached_genre_russian_titles, genre_russian_titles, GenreTitles};
 pub use genres::{
-    cached_genre_catalog, genre_catalog, genre_options, CatalogKind, GenreCatalog, GenreOption,
-    GenreSource,
+    cached_genre_catalog, cached_popular_shelf_catalog, genre_catalog, genre_options,
+    popular_shelf_catalog, CatalogKind, GenreCatalog, GenreOption, GenreSource,
 };
 
 const CINEMETA: &str = "https://v3-cinemeta.strem.io";
