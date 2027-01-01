@@ -166,6 +166,9 @@ pub fn save_video_file(hash: &str, file: &VideoFile, destination: &Path) -> Resu
 
 #[cfg(feature = "desktop")]
 pub(crate) fn save_video_stream(url: &str, length: u64, destination: &Path) -> Result<(), String> {
+    if !crate::loopback_url(url) {
+        return Err("Video copy requires an app-owned loopback source".into());
+    }
     const COPY_BUDGET: usize = 64 * 1024;
     struct CopyCharge;
     impl Drop for CopyCharge {
@@ -480,12 +483,12 @@ fn search_torrents_csv(query: &str) -> Result<Vec<SearchResult>, String> {
     }
     let encoded = encode(query.trim());
     // Keep the first successful page even if the VPN stalls on pagination.
-    let first: ureq::Agent = ureq::Agent::config_builder()
+    let first: ureq::Agent = crate::http_agent_config()
         .timeout_connect(Some(Duration::from_secs(5)))
         .timeout_global(Some(Duration::from_secs(12)))
         .build()
         .into();
-    let more: ureq::Agent = ureq::Agent::config_builder()
+    let more: ureq::Agent = crate::http_agent_config()
         .timeout_connect(Some(Duration::from_secs(3)))
         .timeout_global(Some(Duration::from_secs(3)))
         .build()

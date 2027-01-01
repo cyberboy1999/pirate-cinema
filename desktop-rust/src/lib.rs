@@ -20,6 +20,26 @@ pub mod web_stream;
 #[cfg(all(feature = "torrent-engine", not(target_os = "android")))]
 pub use desktop_engine::stream_url;
 pub mod catalog;
+#[cfg(feature = "fx-stream")]
+pub mod network_route;
+
+/// External native HTTP respects the process route; explicit owned loopback
+/// call sites can still opt out of proxying without changing system settings.
+pub fn http_agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    #[cfg(feature = "fx-stream")]
+    {
+        // Desktop startup fails closed before work if initialization failed.
+        // Do not turn an invalid route into a system/default connection.
+        let endpoint = network_route::active_endpoint()
+            .expect("invalid network route; repair configuration and restart");
+        network_route::config_for_endpoint(endpoint)
+    }
+    #[cfg(not(feature = "fx-stream"))]
+    {
+        ureq::Agent::config_builder()
+    }
+}
+
 pub mod covers;
 pub mod history;
 #[cfg(all(target_os = "linux", feature = "desktop"))]
@@ -70,7 +90,7 @@ pub struct ReleaseUpdate {
 
 #[cfg(not(target_os = "android"))]
 pub fn check_rust_update(current: &str) -> Result<Option<ReleaseUpdate>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .user_agent("Pirate-Cinema-Rust")
         .build()
@@ -145,7 +165,7 @@ pub fn download_rust_update(update: &ReleaseUpdate) -> Result<std::path::PathBuf
             .next()
             .ok_or("РќРµС‚ РёРјРµРЅРё РїР°РєРµС‚Р°")?,
     );
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(180)))
         .user_agent("Pirate-Cinema-Rust")
         .build()
@@ -264,7 +284,7 @@ fn newer_version(candidate: &str, current: &str) -> bool {
 pub fn torrent_video_files(base_url: &str, hash: &str) -> Result<Vec<VideoFile>, String> {
     let hash = normalize_info_hash(hash).ok_or("РќРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ С…РµС€ СЂР°Р·РґР°С‡Рё")?;
     let base_url = base_url.trim_end_matches('/');
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .build()
         .into();
@@ -465,7 +485,7 @@ pub fn stream_url(base_url: &str, hash: &str, file: &VideoFile) -> Result<String
 #[cfg(all(not(target_os = "android"), not(feature = "torrent-engine")))]
 pub fn probe_stream(base_url: &str, hash: &str, file: &VideoFile) -> Result<(), String> {
     let url = stream_url(base_url, hash, file)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .build()
         .into();
@@ -521,7 +541,7 @@ pub fn search_torznab(
 
 #[cfg(all(not(target_os = "android"), not(feature = "torrent-engine")))]
 pub fn read_torznab_config(base_url: &str) -> Result<Option<(String, String)>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .build()
         .into();
@@ -559,7 +579,7 @@ pub fn configure_torznab(base_url: &str, host: &str, key: &str) -> Result<(), St
     if !host.trim().is_empty() {
         test_torznab(host, key)?;
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .build()
         .into();
@@ -611,7 +631,7 @@ pub(crate) fn loopback_url(url: &str) -> bool {
 
 #[cfg(not(target_os = "android"))]
 pub(crate) fn torznab_agent(url: &str, timeout: std::time::Duration) -> ureq::Agent {
-    let mut config = ureq::Agent::config_builder()
+    let mut config = http_agent_config()
         .max_redirects(0)
         .timeout_connect(Some(std::time::Duration::from_secs(5)))
         .timeout_global(Some(timeout));
@@ -758,7 +778,7 @@ fn search_torrserver_path(
             _ => format!("%{byte:02X}"),
         })
         .collect();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(20)))
         .build()
         .into();
@@ -861,7 +881,7 @@ fn valid_torrent_download(link: &str, configured_url: &str) -> bool {
     {
         return false;
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(5)))
         .build()
         .into();
@@ -919,7 +939,7 @@ pub fn add_magnet(base_url: &str, magnet: &str, title: &str) -> Result<AddResult
     } else {
         title.trim()
     };
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(20)))
         .build()
         .into();
@@ -949,7 +969,7 @@ pub fn add_magnet(base_url: &str, magnet: &str, title: &str) -> Result<AddResult
 #[cfg(all(not(target_os = "android"), not(feature = "torrent-engine")))]
 pub fn remove_torrent(base_url: &str, hash: &str) -> Result<(), String> {
     let hash = normalize_info_hash(hash).ok_or("РќРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ С…РµС€ СЂР°Р·РґР°С‡Рё")?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(20)))
         .build()
         .into();
@@ -971,7 +991,7 @@ pub fn read_torrserver(base_url: &str) -> Result<(String, Vec<Torrent>), String>
                 .into(),
         );
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(6)))
         .build()
         .into();

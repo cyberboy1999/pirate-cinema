@@ -12,7 +12,7 @@ pub const MPV_PACKAGE: &str = "is.xyz.mpv";
 #[cfg(all(not(target_os = "android"), not(feature = "torrent-engine")))]
 pub fn prepare_search(endpoint: &str) -> Result<bool, String> {
     let endpoint = format!("{}/settings", validate_media_endpoint(endpoint)?);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = crate::http_agent_config()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .build()
         .into();

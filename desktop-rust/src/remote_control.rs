@@ -112,6 +112,9 @@ impl Drop for Service {
 }
 
 pub fn start() -> Result<RemoteInfo, String> {
+    if crate::network_route::is_strict() {
+        return Err("LAN remote is unavailable in strict SOCKS5 mode".into());
+    }
     let mut service = SERVICE.lock().map_err(|_| "Пульт занят")?;
     if let Some(current) = service.as_ref() {
         return Ok(current.info.clone());

@@ -7,11 +7,11 @@ use pirate_cinema_core::metadata::{CatalogKind, Movie};
 #[path = "genre_shelf.rs"]
 mod genre_shelf;
 use genre_shelf::{GenreShelf, PopularShelf};
-use pirate_cinema_core::remote_control;
 use pirate_cinema_core::settings::{self, CoverMode, Language, Preferences};
 use pirate_cinema_core::{
     check_rust_update, download_rust_update, ReleaseUpdate, SearchResult, Torrent, VideoFile,
 };
+use pirate_cinema_core::{network_route, remote_control};
 
 use crate::{
     clock, default_preferences, file_episode, file_season, history_path, is_episode,
@@ -166,7 +166,10 @@ pub fn NavButton(
 
 fn poster_art(poster: Option<&str>, title: &str, icon_size: u32) -> Element {
     let title = title.to_owned();
-    match poster.filter(|poster| !poster.is_empty()) {
+    match poster.filter(|poster| {
+        !poster.is_empty()
+            && (!network_route::is_strict() || network_route::allows_webview_image(poster))
+    }) {
         Some(poster) => {
             let poster = poster.to_owned();
             rsx! { img { src: "{poster}", alt: "{title}", loading: "lazy", decoding: "async" } }
@@ -928,7 +931,7 @@ pub fn SearchPage(
                 }
             }
             aside { class: "search-preview",
-                if !cover.is_empty() {
+                if !cover.is_empty() && (!network_route::is_strict() || network_route::allows_webview_image(&cover)) {
                     div { class: "search-preview-poster", img { src: "{cover}", alt: "{title}" } }
                 } else {
                     div { class: "search-preview-empty",
@@ -1688,6 +1691,15 @@ pub fn Settings(
     let mut close_to_tray = use_signal(|| initial.close_to_tray);
     let mut buffer_limit_mib = use_signal(|| initial.buffer_limit_mib);
     let mut buffer_stats = use_signal(pirate_cinema_core::desktop_engine::buffer_status);
+    let mut route_input = use_signal(|| {
+        pirate_cinema_core::desktop_engine::profile_dir()
+            .and_then(|path| network_route::read_selection(&path))
+            .ok()
+            .flatten()
+            .map(|endpoint| endpoint.addr().to_string())
+            .unwrap_or_default()
+    });
+    let mut route_status = use_signal(String::new);
     let mut status = use_signal(String::new);
     let mut diagnostics = use_signal(Vec::<String>::new);
     let mut maintenance_busy = use_signal(|| false);
@@ -1931,6 +1943,30 @@ pub fn Settings(
                     match current_section {
                         SettingsSection::General => rsx! {
                             AdblockSettings {}
+                            section { class: "settings-card",
+                                h2 { {language().pick("Маршрут сети (экспериментально)", "Network route (experimental)")} }
+                                p { class: "hint",
+                                    if network_route::is_strict() {
+                                        {language().pick("Активен строгий SOCKS5 TCP/UDP. Прямого подключения нет.", "Strict SOCKS5 TCP/UDP active. No direct fallback.")}
+                                    } else {
+                                        {language().pick("Активен маршрут ОС (обычный интернет или TUN).", "OS routing active (normal internet or TUN).")}
+                                    }
+                                }
+                                label { class: "field-label", {language().pick("Локальный SOCKS5 (пусто — маршрут ОС)", "Local SOCKS5 (empty — OS routing)")}
+                                    input { class: "text-input", value: "{route_input}", placeholder: "127.0.0.1:2080", oninput: move |event| route_input.set(event.value()) }
+                                }
+                                p { class: "hint", {language().pick("Требуется SOCKS5 без пароля с TCP и UDP. Не меняет системные настройки. В строгом режиме онлайн-видео и веб-пульт отключены, внешние изображения заменены локальными.", "Requires SOCKS5 without authentication with TCP and UDP. Does not change system settings. Strict mode disables online video and the LAN remote; external images are replaced with local art.")} }
+                                button { class:"button secondary", onclick: move |_| {
+                                    route_status.set(match pirate_cinema_core::desktop_engine::profile_dir()
+                                        .and_then(|path| network_route::save_selection(&path, &route_input())) {
+                                            Ok(_) => language().pick("Сохранено. Полностью закройте приложение и запустите снова.", "Saved. Fully exit and restart the app.").into(),
+                                            Err(error) => error,
+                                        });
+                                }, {language().pick("Сохранить маршрут", "Save route")} }
+                                if !route_status().is_empty() {
+                                    p { class: "hint", "{route_status}" }
+                                }
+                            }
                             section { class: "settings-card",
                                 h2 { {language().pick("Интерфейс и окно", "Interface and window")} }
                                 div { class: "settings-grid",

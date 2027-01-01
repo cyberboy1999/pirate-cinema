@@ -24,6 +24,7 @@ use fx_torrent::{
         },
         FxPiecePicker,
     },
+    proxy_transport::Socks5Endpoint,
     storage::{Extension as StorageExtension, Metrics},
     tracker::TrackerClient,
     Magnet, PieceIndex, PiecePriority, Sha1Hash, Sha256Hash, Torrent, TorrentConfig,
@@ -121,10 +122,24 @@ pub(crate) fn stats_json() -> serde_json::Value {
 }
 
 pub(crate) async fn resolve_magnet(magnet: &str) -> anyhow::Result<Vec<u8>> {
-    resolve_magnet_from_peers(magnet, true).await
+    resolve_magnet_with_route(
+        magnet,
+        true,
+        crate::network_route::active_endpoint().map_err(anyhow::Error::msg)?,
+    )
+    .await
 }
 
+#[cfg(test)]
 async fn resolve_magnet_from_peers(magnet: &str, enable_dht: bool) -> anyhow::Result<Vec<u8>> {
+    resolve_magnet_with_route(magnet, enable_dht, None).await
+}
+
+async fn resolve_magnet_with_route(
+    magnet: &str,
+    enable_dht: bool,
+    proxy: Option<Socks5Endpoint>,
+) -> anyhow::Result<Vec<u8>> {
     let ram = Ram {
         state: Arc::default(),
         len: 0,
@@ -141,6 +156,7 @@ async fn resolve_magnet_from_peers(magnet: &str, enable_dht: bool) -> anyhow::Re
         vec![],
         true,
         enable_dht,
+        proxy,
     )
     .await?;
     let metadata = tokio::time::timeout(Duration::from_secs(50), async {
@@ -184,10 +200,15 @@ async fn create_torrent(
     mut operations: Vec<Operation>,
     discover: bool,
     enable_dht: bool,
+    proxy: Option<Socks5Endpoint>,
 ) -> anyhow::Result<Torrent> {
     // FX copies one completed piece while flushing its internal cache.
     let picker_bytes = ram.arena.bytes.saturating_sub(ram.piece_size);
     let plan = extension_plan(&metadata, flags, enable_dht);
+    let discovery = match proxy {
+        Some(endpoint) => TcpPeerDiscovery::outbound_socks5(endpoint).await?,
+        None => TcpPeerDiscovery::new().await?,
+    };
     let mut request = Torrent::request();
     request
         .metadata(metadata)
@@ -201,7 +222,7 @@ async fn create_torrent(
                 .max_in_flight_pieces(PREFETCH_PIECES)
                 .build(),
         )
-        .peer_discovery(TcpPeerDiscovery::new().await?.into())
+        .peer_discovery(discovery.into())
         .storage(move |_| ram.into())
         .piece_picker(move |handle, max_outstanding, pool, storage, options| {
             FxPiecePicker::new(
@@ -221,7 +242,7 @@ async fn create_torrent(
             .into()
         });
     if discover {
-        request.tracker(TrackerClient::new(Duration::from_secs(3)).into());
+        request.tracker(TrackerClient::new_with_proxy(Duration::from_secs(3), proxy).into());
         operations.extend([
             TrackersOperation::new().into(),
             TrackerPeersOperation::new().into(),
@@ -233,22 +254,27 @@ async fn create_torrent(
     if plan.swarm {
         request
             .extension(|| PexExtension::new(Duration::from_secs(90)).into())
-            .extension(|| DontHaveExtension::new().into())
-            .extension(|| HolepunchExtension::new().into());
+            .extension(|| DontHaveExtension::new().into());
+        if proxy.is_none() {
+            request.extension(|| HolepunchExtension::new().into());
+        }
     }
     if enable_dht {
-        match tokio::time::timeout(
-            Duration::from_secs(8),
-            DhtTracker::builder().default_routing_nodes().build(),
-        )
-        .await
-        {
+        let mut builder = DhtTracker::builder();
+        builder.default_routing_nodes();
+        if let Some(endpoint) = proxy {
+            builder.socks5(endpoint);
+        }
+        match tokio::time::timeout(Duration::from_secs(8), builder.build()).await {
             Ok(Ok(dht)) => {
                 request.tracker(dht.into());
                 operations.extend([
                     DhtNodesOperation::new().into(),
                     DhtPeersOperation::new().into(),
                 ]);
+            }
+            _ if proxy.is_some() => {
+                anyhow::bail!("Strict SOCKS5 UDP/DHT unavailable; no direct fallback")
             }
             _ => eprintln!("fx-torrent: DHT unavailable; using torrent trackers"),
         }
@@ -933,9 +959,20 @@ pub(crate) async fn open(
     hash: &str,
     id: usize,
 ) -> anyhow::Result<Playback> {
-    start(bytes, extent, torrent_len, hash, id, CACHE_PER_STREAM, &[]).await
+    start_with_route(
+        bytes,
+        extent,
+        torrent_len,
+        hash,
+        id,
+        CACHE_PER_STREAM,
+        &[],
+        crate::network_route::active_endpoint().map_err(anyhow::Error::msg)?,
+    )
+    .await
 }
 
+#[cfg(test)]
 async fn start(
     bytes: &[u8],
     extent: std::ops::Range<usize>,
@@ -944,6 +981,30 @@ async fn start(
     id: usize,
     limit: usize,
     local_peers: &[SocketAddr],
+) -> anyhow::Result<Playback> {
+    start_with_route(
+        bytes,
+        extent,
+        torrent_len,
+        hash,
+        id,
+        limit,
+        local_peers,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn start_with_route(
+    bytes: &[u8],
+    extent: std::ops::Range<usize>,
+    torrent_len: usize,
+    hash: &str,
+    id: usize,
+    limit: usize,
+    local_peers: &[SocketAddr],
+    proxy: Option<Socks5Endpoint>,
 ) -> anyhow::Result<Playback> {
     anyhow::ensure!(
         !extent.is_empty() && extent.end <= torrent_len,
@@ -1022,6 +1083,7 @@ async fn start(
         ],
         discover,
         enable_dht,
+        proxy,
     )
     .await?;
     let file_matches = tokio::time::timeout(Duration::from_secs(10), async {
@@ -1898,6 +1960,73 @@ mod tests {
         assert_eq!(library_after_invalid, library);
 
         tracker.abort();
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn strict_socks_owned_peer_stream_and_range() -> anyhow::Result<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _lock = TEST_BUDGET_LOCK.lock().await;
+        let directory = tempfile::tempdir()?;
+        let movie: Vec<u8> = (0..64 * 1024).map(|i| (i % 251) as u8).collect();
+        let metadata = fixture_torrent(&[("movie.mp4", movie.clone())], 16 * 1024);
+        let parsed = TorrentMetadata::try_from(metadata.as_slice())?;
+        let hash = parsed.info_hash.v1_as_str().unwrap().to_ascii_lowercase();
+        std::fs::create_dir(directory.path().join("fixture"))?;
+        std::fs::write(directory.path().join("fixture/movie.mp4"), &movie)?;
+        let (_seed, peer) = spawn_seed(directory.path(), &metadata, 4).await?;
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let endpoint = Socks5Endpoint::new(proxy.local_addr()?)?;
+        let count = Arc::new(AtomicUsize::new(0));
+        let counted = count.clone();
+        let relay = tokio::spawn(async move {
+            loop {
+                let (mut client, _) = proxy.accept().await?;
+                let counted = counted.clone();
+                tokio::spawn(async move {
+                    let mut greeting = [0; 3];
+                    client.read_exact(&mut greeting).await?;
+                    assert_eq!(greeting, [5, 1, 0]);
+                    client.write_all(&[5, 0]).await?;
+                    let mut request = [0; 10];
+                    client.read_exact(&mut request).await?;
+                    assert_eq!(&request[..8], &[5, 1, 0, 1, 127, 0, 0, 1]);
+                    assert_eq!(u16::from_be_bytes([request[8], request[9]]), peer.port());
+                    let mut target = tokio::net::TcpStream::connect(peer).await?;
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    client.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 1]).await?;
+                    tokio::io::copy_bidirectional(&mut client, &mut target).await?;
+                    Ok::<_, io::Error>(())
+                });
+            }
+            #[allow(unreachable_code)]
+            Ok::<_, io::Error>(())
+        });
+        let playback = start_with_route(
+            &metadata,
+            0..movie.len(),
+            movie.len(),
+            &hash,
+            0,
+            CACHE_PER_STREAM,
+            &[peer],
+            Some(endpoint),
+        )
+        .await?;
+        let url = playback.url.clone();
+        tokio::task::spawn_blocking(move || {
+            fetch_range(&url, &movie, 32 * 1024, 48 * 1024 - 1)?;
+            fetch_range(&url, &movie, 0, 16 * 1024 - 1)
+        })
+        .await??;
+        assert!(
+            count.load(Ordering::SeqCst) > 0,
+            "peer traffic must use the owned SOCKS relay"
+        );
+        drop(playback);
+        relay.abort();
+        wait_released().await;
         Ok(())
     }
 

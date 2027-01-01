@@ -200,7 +200,7 @@ pub fn update() -> Result<String, String> {
     let _guard = UPDATE
         .try_lock()
         .map_err(|_| "Обновление уже выполняется")?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent: ureq::Agent = crate::http_agent_config()
         .timeout_global(Some(Duration::from_secs(30)))
         .max_redirects(2)
         .build()

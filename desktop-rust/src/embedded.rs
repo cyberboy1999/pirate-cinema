@@ -15,7 +15,7 @@ static NEXT_PART: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 /// Fetches the public index, never uploads the query, library, or history.
 pub fn search(profile: &Path, query: &str) -> Result<Vec<SearchResult>, String> {
     search_with_index(profile, query, |output| {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+        let agent: ureq::Agent = crate::http_agent_config()
             .timeout_connect(Some(Duration::from_secs(8)))
             .timeout_global(Some(Duration::from_secs(180)))
             .build()

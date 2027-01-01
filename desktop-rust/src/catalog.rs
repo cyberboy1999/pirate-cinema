@@ -47,7 +47,7 @@ pub(crate) fn agent() -> ureq::Agent {
 }
 
 fn agent_with_timeout(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::http_agent_config()
         .timeout_global(Some(timeout))
         .build()
         .into()

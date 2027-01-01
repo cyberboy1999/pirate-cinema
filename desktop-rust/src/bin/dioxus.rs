@@ -190,6 +190,12 @@ fn main() {
             }
         }
     }
+    if let Err(error) = desktop_engine::profile_dir()
+        .and_then(|path| pirate_cinema_core::network_route::initialize(&path))
+    {
+        eprintln!("Network route configuration: {error}");
+        std::process::exit(2);
+    }
     let preferences = settings_path()
         .ok()
         .and_then(|path| settings::load_preferences(&path).ok())
@@ -2484,6 +2490,16 @@ struct ShutdownGuard;
 
 #[component]
 fn RutubePrototype(active: bool, home: bool, on_open: EventHandler<()>) -> Element {
+    #[cfg(feature = "rutube-prototype")]
+    if pirate_cinema_core::network_route::is_strict() {
+        return rsx! {
+            if active {
+                div { class: "settings-card",
+                    "RuTube недоступен в строгом SOCKS5 / RuTube unavailable in strict SOCKS5"
+                }
+            }
+        };
+    }
     #[cfg(feature = "rutube-prototype")]
     let content = rsx! { div { style: if active || home { "display:block" } else { "display:none" }, rutube_prototype::RutubePage { active, home, on_open } } };
     #[cfg(not(feature = "rutube-prototype"))]

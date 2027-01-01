@@ -2,6 +2,7 @@ use crate::peer::extension::PeerExtension;
 use crate::peer::{
     BitTorrentPeer, Error, Peer, PeerEntry, PeerId, PeerStream, ProtocolExtensionFlags, Result,
 };
+use crate::proxy_transport::{connect_tcp, Socks5Destination, Socks5Endpoint};
 use crate::storage::Storage;
 use crate::torrent::InnerTorrent;
 use crate::torrent_data::DataPool;
@@ -67,6 +68,8 @@ impl TcpPeerDiscovery {
             addr,
             receiver: Mutex::new(receiver),
             cancellation_token: Default::default(),
+            proxy: None,
+            _outbound_port: None,
         });
 
         let inner_loop = inner.clone();
@@ -75,6 +78,26 @@ impl TcpPeerDiscovery {
         });
 
         Ok(Self { inner })
+    }
+
+    /// Outbound-only strict SOCKS5 discovery. Reserve a loopback-only port for
+    /// tracker announce compatibility; do not spawn an inbound accept loop.
+    /// No peer address is ever connected directly in this mode.
+    pub async fn outbound_socks5(proxy: Socks5Endpoint) -> Result<Self> {
+        let listener = TcpListener::bind(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 0)).await?;
+        let addr = listener.local_addr()?;
+        let (sender, receiver) = unbounded_channel();
+        drop(sender);
+        Ok(Self {
+            inner: Arc::new(InnerTcpPeerDiscovery {
+                handle: TcpPeerDiscoveryHandle::new(),
+                addr,
+                receiver: Mutex::new(receiver),
+                cancellation_token: Default::default(),
+                proxy: Some(proxy),
+                _outbound_port: Some(listener),
+            }),
+        })
     }
 
     /// Returns the address on which the discovery is listening on.
@@ -97,15 +120,30 @@ impl TcpPeerDiscovery {
         extensions: Vec<PeerExtension>,
         connection_timeout: Duration,
     ) -> Result<Peer> {
+        let stream = async {
+            if let Some(proxy) = self.inner.proxy {
+                connect_tcp(
+                    proxy,
+                    Socks5Destination::Socket(peer_addr),
+                    connection_timeout,
+                )
+                .await
+            } else {
+                TcpStream::connect(&peer_addr).await
+            }
+        };
         select! {
+            _ = self.inner.cancellation_token.cancelled(), if self.inner.proxy.is_some() => {
+                Err(Error::Io(io::Error::new(io::ErrorKind::Interrupted, "peer discovery closed")))
+            },
             _ = time::sleep(connection_timeout) => {
                 Err(Error::Io(io::Error::new(io::ErrorKind::TimedOut, format!("connection with {} timed out", peer_addr))))
             },
-            stream = TcpStream::connect(&peer_addr) =>
+            stream = stream =>
                 Self::create_peer_from_stream(
                     peer_id,
                     peer_addr,
-                    peer_port,
+                    if self.inner.proxy.is_some() { None } else { peer_port },
                     peer_client_name,
                     stream?,
                     torrent,
@@ -165,7 +203,11 @@ impl TcpPeerDiscovery {
 
 impl Drop for TcpPeerDiscovery {
     fn drop(&mut self) {
-        self.inner.cancellation_token.cancel();
+        // Strict discovery has no background accept-loop owner. Dropping
+        // a temporary clone must not cancel the remaining outbound dialer.
+        if self.inner.proxy.is_none() || Arc::strong_count(&self.inner) == 1 {
+            self.inner.cancellation_token.cancel();
+        }
     }
 }
 
@@ -176,6 +218,8 @@ struct InnerTcpPeerDiscovery {
     addr: SocketAddr,
     receiver: Mutex<UnboundedReceiver<PeerEntry>>,
     cancellation_token: CancellationToken,
+    proxy: Option<Socks5Endpoint>,
+    _outbound_port: Option<TcpListener>,
 }
 
 impl InnerTcpPeerDiscovery {
@@ -265,6 +309,15 @@ mod tests {
     use crate::peer::PeerState;
     use crate::storage::MemoryStorage;
     use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn strict_discovery_has_no_inbound_listener() {
+        let endpoint = Socks5Endpoint::new((Ipv4Addr::LOCALHOST, 9).into()).unwrap();
+        let discovery = TcpPeerDiscovery::outbound_socks5(endpoint).await.unwrap();
+        assert!(discovery.addr().ip().is_loopback());
+        assert_ne!(discovery.addr().port(), 0);
+        assert!(discovery.recv().await.is_none());
+    }
 
     #[tokio::test]
     async fn test_tcp_discovery_dial() {
