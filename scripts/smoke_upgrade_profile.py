@@ -38,13 +38,35 @@ def check(profile, mode, snapshot):
         rows = db.execute("SELECT file_name,file_path,first_played_at,playback_timecode,playback_duration,is_watched,last_played_at,launch_count FROM media_file_history WHERE torrent_hash=? AND file_index=1", (owned,)).fetchall()
         assert len(rows) == 1, "exact history entry missing or duplicated"
         name, file_path, first, position, duration, watched, last, launches = rows[0]
-        assert (name, first, watched) == (NAME, START, 0), "history identity, first-played or watched flag changed"
+        # Both published v1.0.3 and the candidate mark a file viewed when
+        # playback is launched, not at an end-of-media threshold. Preserve
+        # the user's cleared marker exactly until the actual Resume click.
+        expected_watched = int(mode == "resumed")
+        assert (name, first, watched) == (NAME, START, expected_watched), (
+            f"history identity, first-played or watched flag changed ({mode}): "
+            f"name_matches={name == NAME}, first_played_matches={first == START}, "
+            f"watched_expected={expected_watched}, watched_actual={watched}"
+        )
         favorites = db.execute("SELECT added_at FROM media_collections WHERE torrent_hash=? AND list_name='favorites'", (owned,)).fetchall()
         assert favorites == [(START,)], "favorite marker missing or duplicated"
         if mode in ("prepare", "installed"):
-            assert (file_path, position, duration, last, launches) == (None, POSITION, DURATION, START, 1), "pre-upgrade playback state changed"
+            assert (file_path, position, duration, last, launches) == (None, POSITION, DURATION, START, 1), (
+                "pre-upgrade playback state changed: "
+                f"path_is_null={file_path is None}, last_played_matches={last == START}, "
+                f"position_expected={POSITION}, position_actual={position}, "
+                f"duration_expected={DURATION}, duration_actual={duration}, launches_expected=1, launches_actual={launches}"
+            )
         else:
-            assert 4 <= position <= 20 and duration >= 30 and launches >= 2, "resumed playback not persisted"
+            assert (
+                file_path == NAME and last != START and
+                isinstance(position, int) and 4 <= position <= 20 and
+                isinstance(duration, int) and duration >= 30 and launches >= 2
+            ), (
+                "resumed playback not persisted: "
+                f"path_matches_fixture={file_path == NAME}, last_played_updated={last != START}, "
+                f"position_expected=4..20, position_actual={position}, "
+                f"duration_expected>=30, duration_actual={duration}, launches_expected>=2, launches_actual={launches}"
+            )
     expected = {"settings": settings, "hash": owned, "metadata_sha256": digest}
     snapshot = pathlib.Path(snapshot)
     if mode == "prepare":

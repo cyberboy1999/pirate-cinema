@@ -36,10 +36,38 @@ class UpgradeProfileTest(unittest.TestCase):
         self.assertEqual(check(self.profile, "installed", self.snapshot), 6)
         with self.assertRaises(AssertionError):
             check(self.profile, "resumed", self.snapshot)
-        self.edit("UPDATE media_file_history SET playback_timecode=8,launch_count=2,last_played_at='2027-01-01'")
+        self.edit("UPDATE media_file_history SET playback_timecode=8,launch_count=2,last_played_at='2027-01-01',file_path='owned-fixture.mp4',is_watched=1")
         self.assertEqual(check(self.profile, "resumed", self.snapshot), 8)
         with self.assertRaises(AssertionError):
             check(self.profile, "installed", self.snapshot)
+
+    def test_watched_transition_and_identity_are_strict(self):
+        check(self.profile, "prepare", self.snapshot)
+        self.edit("UPDATE media_file_history SET is_watched=1")
+        with self.assertRaisesRegex(AssertionError, "watched_expected=0, watched_actual=1"):
+            check(self.profile, "installed", self.snapshot)
+        self.edit("UPDATE media_file_history SET is_watched=0")
+        check(self.profile, "installed", self.snapshot)
+        self.edit("UPDATE media_file_history SET playback_timecode=8,launch_count=2,last_played_at='2027-01-01',file_path='owned-fixture.mp4'")
+        with self.assertRaisesRegex(AssertionError, "watched_expected=1, watched_actual=0"):
+            check(self.profile, "resumed", self.snapshot)
+        self.edit("UPDATE media_file_history SET is_watched=1")
+        check(self.profile, "resumed", self.snapshot)
+        self.edit("UPDATE media_file_history SET first_played_at='2027-01-01'")
+        with self.assertRaisesRegex(AssertionError, "first_played_matches=False"):
+            check(self.profile, "resumed", self.snapshot)
+
+    def test_resume_requires_updated_path_progress_and_launch_count(self):
+        check(self.profile, "prepare", self.snapshot)
+        self.edit("UPDATE media_file_history SET is_watched=1,playback_timecode=8,launch_count=2,last_played_at='2027-01-01'")
+        with self.assertRaisesRegex(AssertionError, "path_matches_fixture=False"):
+            check(self.profile, "resumed", self.snapshot)
+        self.edit("UPDATE media_file_history SET file_path='owned-fixture.mp4',playback_timecode=NULL")
+        with self.assertRaisesRegex(AssertionError, "position_actual=None"):
+            check(self.profile, "resumed", self.snapshot)
+        self.edit("UPDATE media_file_history SET playback_timecode=8,launch_count=1")
+        with self.assertRaisesRegex(AssertionError, "launches_actual=1"):
+            check(self.profile, "resumed", self.snapshot)
 
     def test_fails_when_settings_history_and_collection_change(self):
         check(self.profile, "prepare", self.snapshot)

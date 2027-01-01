@@ -1575,6 +1575,57 @@ mod tests {
     }
 
     #[test]
+    fn upgrade_fixture_resume_preserves_identity_and_marks_viewed_on_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("history.sqlite");
+        let hash = "a".repeat(40);
+        let name = "owned-fixture.mp4";
+        let first = "2026-12-31T12:00:00Z";
+        {
+            // Same pre-upgrade row as scripts/smoke_upgrade_profile.py, in
+            // the actual HistoryStore schema, not a mock table.
+            let store = HistoryStore::open(&path).unwrap();
+            store.db.execute(
+                "INSERT INTO media_file_history (torrent_hash,file_index,file_name,file_path,first_played_at,playback_timecode,playback_duration,is_watched,last_played_at,launch_count) VALUES (?1,1,?2,NULL,?3,6,40,0,?3,1)",
+                params![hash, name, first],
+            ).unwrap();
+        }
+        let store = HistoryStore::open(&path).unwrap();
+        let previous = store.get(&hash, 1).unwrap().unwrap();
+        assert_eq!(previous.playback_timecode, Some(6));
+        assert_eq!(previous.playback_duration, Some(40));
+        assert_eq!(previous.launch_count, 1);
+        assert!(!previous.is_watched);
+        assert_eq!(previous.file_path, None);
+
+        // These are the same storage calls as the real GUI Resume flow.
+        // Marking viewed on launch is intentional since the stable release.
+        store.mark_played(&hash, 1, name, Some(name)).unwrap();
+        assert_eq!(
+            store.get(&hash, 1).unwrap().unwrap().playback_timecode,
+            Some(6)
+        );
+        store.save_progress(&hash, 1, 8, 40).unwrap();
+        drop(store);
+
+        let store = HistoryStore::open(&path).unwrap();
+        let resumed = store.get(&hash, 1).unwrap().unwrap();
+        assert_eq!(resumed.file_name, name);
+        assert_eq!(resumed.file_path.as_deref(), Some(name));
+        assert_eq!(resumed.playback_timecode, Some(8));
+        assert_eq!(resumed.playback_duration, Some(40));
+        assert_eq!(resumed.launch_count, 2);
+        assert!(resumed.is_watched);
+        let (first_played, last_played): (String, String) = store.db.query_row(
+            "SELECT first_played_at,last_played_at FROM media_file_history WHERE torrent_hash=?1 AND file_index=1",
+            params![hash],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!(first_played, first);
+        assert_ne!(last_played, first);
+    }
+
+    #[test]
     fn tracks_file_launch_and_position_independently_of_viewed_marker() {
         let db = HistoryStore::open_in_memory().unwrap();
         db.integrity_check().unwrap();
