@@ -2429,6 +2429,7 @@ async fn smoke_genre_home() {
                 | "genres_defaults_loaded"
                 | "genres_movie_loaded"
                 | "genres_series_loaded"
+                | "genres_titles_localized"
                 | "genres_scroll_verified"
                 | "genres_switch_verified"
                 | "genres_return_verified" => smoke_trace(&event),
@@ -2437,6 +2438,7 @@ async fn smoke_genre_home() {
                 | "genres_failed_defaults"
                 | "genres_failed_movie"
                 | "genres_failed_series"
+                | "genres_failed_titles"
                 | "genres_failed_scroll"
                 | "genres_failed_switch"
                 | "genres_failed_return" => {

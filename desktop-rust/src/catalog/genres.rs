@@ -214,7 +214,7 @@ fn safe_genre_json(client: &ureq::Agent, url: &str) -> Result<Value, String> {
     json_response(response).map_err(|_| "Cinemeta invalid JSON or response body".into())
 }
 
-fn hosted_fixture_port() -> Result<Option<u16>, String> {
+pub(super) fn hosted_fixture_port() -> Result<Option<u16>, String> {
     if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
         || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
         || std::env::var("PIRATE_CINEMA_SMOKE_GENRES").as_deref() != Ok("1")

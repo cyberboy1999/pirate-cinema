@@ -2,9 +2,11 @@
 import json
 import os
 import pathlib
+import re
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 CATALOGS = {
     "/catalog/movie/top/genre=Action.json": ("movie", "Action", 1),
@@ -22,6 +24,22 @@ def payload(kind, genre, group):
     } for index in range(1, 21)]}
 
 
+def label_payload(query):
+    match = re.search(r'VALUES \?id \{([^}]+)\}', query)
+    if not match or 'FILTER(LANG(?label)="ru")' not in query:
+        raise ValueError("invalid Russian label lookup")
+    ids = re.findall(r'"(tt\d+)"', match.group(1))
+    allowed = {row["id"]: row for values in CATALOGS.values() for row in payload(*values)["metas"]}
+    if not ids or len(ids) > 50 or len(set(ids)) != len(ids) or any(id not in allowed for id in ids):
+        raise ValueError("unexpected title IDs")
+    # Keep one deliberately unlocalized card per shelf and inject an unused
+    # ID: the application must keep its original fallback and reject strangers.
+    rows = [{"id": {"value": id}, "label": {"value": "Проверка " + allowed[id]["name"][3:]}}
+            for id in ids if not id.endswith("00020")]
+    rows.append({"id": {"value": "tt999998"}, "label": {"value": "Чужая карточка"}})
+    return ids, {"results": {"bindings": rows}}
+
+
 def serve(profile):
     profile = pathlib.Path(profile)
     # A deliberately expired owned movie cache must appear before the
@@ -37,20 +55,35 @@ def serve(profile):
     log = profile / "genre-requests.log"
     with log.open("x", encoding="ascii"):
         pass
+    title_log = profile / "genre-title-requests.log"
+    with title_log.open("x", encoding="ascii"):
+        pass
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path not in CATALOGS:
+            if self.path in CATALOGS:
+                with log.open("a", encoding="ascii") as out:
+                    out.write(self.path + "\n")
+                kind, genre, group = CATALOGS[self.path]
+                if genre == "Action":
+                    time.sleep(2.5)
+                if genre == "Comedy":
+                    time.sleep(1.5)
+                body = payload(kind, genre, group)
+            elif urlparse(self.path).path == "/genre-russian-titles":
+                try:
+                    query = parse_qs(urlparse(self.path).query)["query"][0]
+                    ids, body = label_payload(query)
+                except (KeyError, ValueError):
+                    self.send_error(400)
+                    return
+                with title_log.open("a", encoding="ascii") as out:
+                    out.write(",".join(ids) + "\n")
+                time.sleep(0.3)
+            else:
                 self.send_error(404)
                 return
-            with log.open("a", encoding="ascii") as out:
-                out.write(self.path + "\n")
-            kind, genre, group = CATALOGS[self.path]
-            if genre == "Action":
-                time.sleep(2.5)
-            if genre == "Comedy":
-                time.sleep(1.5)
-            data = json.dumps(payload(kind, genre, group)).encode("ascii")
+            data = json.dumps(body).encode("ascii")
             try:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -75,9 +108,23 @@ def verify(profile):
     print("PASS: exactly five owned genre metadata HTTP requests; no repeat on Home/cache")
 
 
+def verify_titles(profile):
+    profile = pathlib.Path(profile)
+    batches = (profile / "genre-title-requests.log").read_text(encoding="ascii").splitlines()
+    expected = [set(row["id"] for row in payload(*values)["metas"])
+                for values in CATALOGS.values() if values[1] != "Comedy"]
+    actual = [set(batch.split(",")) for batch in batches]
+    assert len(actual) == len(expected) and all(ids in actual for ids in expected), f"Unexpected localization batches: {batches}"
+    cache = json.loads((profile / "catalog-cache/genres/russian-titles-v1.json").read_text(encoding="utf-8"))
+    assert "tt999998" not in cache
+    assert len(cache) == 80 and cache["tt0100001"]["title"] == "Проверка Action 01"
+    assert cache["tt0100020"]["title"] is None
+    print("PASS: four batched Russian title requests; shared persistent positive/negative cache")
+
+
 if __name__ == "__main__":
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("CI-only genre fixture")
-    if len(sys.argv) != 3 or sys.argv[1] not in ("serve", "verify"):
-        raise SystemExit("usage: smoke_genre_fixture.py serve|verify PROFILE")
-    (serve if sys.argv[1] == "serve" else verify)(sys.argv[2])
+    if len(sys.argv) != 3 or sys.argv[1] not in ("serve", "verify", "verify-titles"):
+        raise SystemExit("usage: smoke_genre_fixture.py serve|verify|verify-titles PROFILE")
+    {"serve": serve, "verify": verify, "verify-titles": verify_titles}[sys.argv[1]](sys.argv[2])

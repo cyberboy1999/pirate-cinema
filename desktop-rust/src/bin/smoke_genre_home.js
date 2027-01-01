@@ -21,6 +21,9 @@ const selected = (which, name) => chip(which, name)?.getAttribute('aria-pressed'
 const results = (which, genre) => selected(which, genre)
     && which()?.querySelectorAll('.shelf-rail .media-card').length === 20
     && has(which, 'QA ' + genre + ' 01') && has(which, 'QA ' + genre + ' 20');
+const localized = (which, genre) => results(which, genre)
+    && which()?.querySelector('button[title="QA ' + genre + ' 01"] .media-title')?.textContent.trim() === 'Проверка ' + genre + ' 01'
+    && which()?.querySelector('button[title="QA ' + genre + ' 20"] .media-title')?.textContent.trim() === 'QA ' + genre + ' 20';
 let stage = "home";
 try {
     await wait("Home and two default shelves", () =>
@@ -33,6 +36,8 @@ try {
     mark("genres_stale_preview");
     await wait("default movie and series", () => results(movies, "Action") && results(series, "Drama"));
     mark("genres_defaults_loaded");
+    stage = "titles";
+    await wait("Russian defaults and untranslated fallback in English UI", () => localized(movies, "Action") && localized(series, "Drama"));
 
     stage = "movie";
     chip(movies, "Sci-Fi").click();
@@ -42,6 +47,9 @@ try {
     chip(series, "Reality-TV").click();
     await wait("series collection", () => results(series, "Reality-TV") && results(movies, "Sci-Fi"));
     mark("genres_series_loaded");
+    stage = "titles";
+    await wait("Russian selected genre titles and original fallback", () => localized(movies, "Sci-Fi") && localized(series, "Reality-TV"));
+    mark("genres_titles_localized");
 
     stage = "scroll";
     for (const which of [movies, series]) {
@@ -69,15 +77,15 @@ try {
     chip(movies, "Sci-Fi").click();
     await wait("return cached selection", () => results(movies, "Sci-Fi"));
     await new Promise(resolve => setTimeout(resolve, 1700));
-    if (!results(movies, "Sci-Fi") || has(movies, "QA Comedy 01")
-        || !results(series, "Reality-TV")) throw new Error("stale worker replaced selection");
+    if (!localized(movies, "Sci-Fi") || has(movies, "QA Comedy 01")
+        || !localized(series, "Reality-TV")) throw new Error("stale worker replaced selection");
     mark("genres_switch_verified");
 
     stage = "return";
     document.querySelector('.nav-item[title="Library"]').click();
     await wait("Library", () => document.querySelector('.library-screen') && !document.querySelector('.home-screen'));
     document.querySelector('.nav-item[title="Home"]').click();
-    await wait("Home selection restored", () => results(movies, "Sci-Fi") && results(series, "Reality-TV"));
+    await wait("Home selection and cached Russian labels restored", () => localized(movies, "Sci-Fi") && localized(series, "Reality-TV"));
     mark("genres_return_verified");
     mark("genres_passed");
 } catch (error) {

@@ -177,7 +177,7 @@ function Invoke-GenreSmoke {
         $markers = Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
         if ($markers -match '^genres_failed_') { throw "Genre GUI failed: $($markers -match '^genres_failed_')" }
     } until (($markers -contains 'genres_passed') -or (Get-Date) -ge $deadline)
-    foreach ($marker in @('ui_ready','genres_home_visible','genres_stale_preview','genres_defaults_loaded','genres_movie_loaded','genres_series_loaded','genres_scroll_verified','genres_switch_verified','genres_return_verified','genres_passed')) {
+    foreach ($marker in @('ui_ready','genres_home_visible','genres_stale_preview','genres_defaults_loaded','genres_movie_loaded','genres_series_loaded','genres_titles_localized','genres_scroll_verified','genres_switch_verified','genres_return_verified','genres_passed')) {
         if ($markers -notcontains $marker) { throw "Missing genre marker: $marker" }
     }
     if ($process.MainWindowHandle -eq 0 -or -not $process.CloseMainWindow() -or -not $process.WaitForExit(20000) -or $process.ExitCode -ne 0) { throw 'Genre GUI did not close normally' }
@@ -188,6 +188,8 @@ function Invoke-GenreSmoke {
     Get-Content -LiteralPath $env:PIRATE_CINEMA_SMOKE_TRACE
     & $python -B $fixtureScript verify $genreProfile
     if ($LASTEXITCODE -ne 0) { throw 'Unexpected genre network/cache behavior' }
+    & $python -B $fixtureScript verify-titles $genreProfile
+    if ($LASTEXITCODE -ne 0) { throw 'Unexpected Russian title lookup/cache behavior' }
     Write-Output 'PASS: exact installed GUI genres default, Sci-Fi, Reality-TV, horizontal scroll, stale rejection, home return and normal close.'
 }
 

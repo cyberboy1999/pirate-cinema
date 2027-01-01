@@ -3,7 +3,9 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
+mod genre_titles;
 mod genres;
+pub use genre_titles::{cached_genre_russian_titles, genre_russian_titles, GenreTitles};
 pub use genres::{
     cached_genre_catalog, genre_catalog, genre_options, CatalogKind, GenreCatalog, GenreOption,
     GenreSource,

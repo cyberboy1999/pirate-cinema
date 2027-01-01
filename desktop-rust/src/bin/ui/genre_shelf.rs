@@ -17,6 +17,9 @@ struct GenreRequest {
 // Keep each permit in the blocking worker until it actually finishes, so rapid
 // chip changes or leaving Home cannot create a flood of catalog requests.
 static GENRE_WORKERS: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+// Localization has its own single worker: a slow Wikidata response must never
+// occupy either of the Cinemeta workers or delay the first paint.
+static GENRE_TITLE_WORKER: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
 
 #[component]
 pub fn GenreShelf(
@@ -46,6 +49,18 @@ pub fn GenreShelf(
             .flatten()
         }
     });
+    let title_cache_dir = cache_dir.clone();
+    let cached_titles = use_resource(move || {
+        let path = title_cache_dir.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                metadata::cached_genre_russian_titles(path.as_deref())
+            })
+            .await
+            .unwrap_or_default()
+        }
+    });
+    let titles_dir = cache_dir.clone();
     let catalog = use_resource(move || {
         let cache_dir = cache_dir.clone();
         async move {
@@ -75,6 +90,50 @@ pub fn GenreShelf(
             Some((choice, result))
         }
     });
+    // Keep an already painted label map during chip changes: a canceled or
+    // pending resource must not briefly replace Russian cards with English.
+    let mut known_titles = use_signal(metadata::GenreTitles::new);
+    let _localized = use_resource(move || {
+        let path = titles_dir.clone();
+        async move {
+            let choice = GenreRequest {
+                genre: selection()?,
+                generation: revision().0,
+                force: revision().1,
+            };
+            // Only the settled list for this selection can launch localization.
+            let ids = {
+                let loaded = catalog.read();
+                let (_, result) = loaded
+                    .as_ref()
+                    .and_then(Option::as_ref)
+                    .filter(|(request, _)| *request == choice)?;
+                result
+                    .as_ref()
+                    .ok()?
+                    .items
+                    .iter()
+                    .map(|item| item.id.clone())
+                    .collect::<Vec<_>>()
+            };
+            let permit = GENRE_TITLE_WORKER
+                .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(1)))
+                .clone()
+                .acquire_owned()
+                .await
+                .ok()?;
+            let labels = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                metadata::genre_russian_titles(&ids, path.as_deref())
+            })
+            .await
+            .unwrap_or_default();
+            known_titles.set(labels);
+            Some(())
+        }
+    });
+    let title_preview = cached_titles.read();
+    let title_result = known_titles.read();
     let loaded = catalog.read();
     // use_resource can retain its previous value while a new future runs.
     // Never render another genre, even if an old blocked worker finishes late.
@@ -148,16 +207,27 @@ pub fn GenreShelf(
                     Some(Ok(list)) => rsx! {
                         div { class: "shelf-rail posters popular-shelf",
                             for movie in &list.items {
-                                article { class: "media-card", key: "{movie.id}",
-                                    button { class: "popular-poster", title: "{movie.title}",
-                                        onclick: { let title = movie.title.clone(); move |_| on_popular.call(title.clone()) },
-                                        span { class: "media-poster popular-artwork",
-                                            {poster_art(movie.poster_url.as_deref(), &movie.title, 30)}
+                                {
+                                    // Labels are keyed by IMDb identity, never card index or
+                                    // selection; even a late previous result cannot rename
+                                    // a different movie. English UI still uses Russian names
+                                    // just like Popular. Keep the original in the tooltip.
+                                    let display = title_result.get(&movie.id)
+                                        .or_else(|| title_preview.as_ref().and_then(|labels| labels.get(&movie.id)))
+                                        .cloned().unwrap_or_else(|| movie.title.clone());
+                                    rsx! {
+                                    article { class: "media-card", key: "{movie.id}",
+                                        button { class: "popular-poster", title: "{movie.original_title}", "aria-label": "{display}",
+                                            onclick: { let title = display.clone(); move |_| on_popular.call(title.clone()) },
+                                            span { class: "media-poster popular-artwork",
+                                                {poster_art(movie.poster_url.as_deref(), &display, 30)}
+                                            }
+                                            div { class: "media-copy",
+                                                span { class: "media-title", "{display}" }
+                                                if let Some(year) = movie.year { small { class: "media-subtitle", "{year}" } }
+                                            }
                                         }
-                                        div { class: "media-copy",
-                                            span { class: "media-title", "{movie.title}" }
-                                            if let Some(year) = movie.year { small { class: "media-subtitle", "{year}" } }
-                                        }
+                                    }
                                     }
                                 }
                             }
@@ -183,8 +253,8 @@ mod tests {
         let movie = use_signal(|| Some("Action"));
         let series = use_signal(|| Some("Drama"));
         rsx! {
-            GenreShelf { kind: CatalogKind::Movie, language: Language::Russian, selection: movie, cache_dir: Some(cache_dir.clone()), on_popular: move |_: String| {} }
-            GenreShelf { kind: CatalogKind::Series, language: Language::Russian, selection: series, cache_dir: Some(cache_dir), on_popular: move |_: String| {} }
+            GenreShelf { kind: CatalogKind::Movie, language: Language::English, selection: movie, cache_dir: Some(cache_dir.clone()), on_popular: move |_: String| {} }
+            GenreShelf { kind: CatalogKind::Series, language: Language::English, selection: series, cache_dir: Some(cache_dir), on_popular: move |_: String| {} }
         }
     }
 
@@ -241,6 +311,21 @@ mod tests {
             "Reality fixture",
             "tt103",
         );
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        std::fs::write(
+            cache.path().join("russian-titles-v1.json"),
+            serde_json::json!({
+                "tt101":{"checked_at":now,"title":null},
+                "tt102":{"checked_at":now,"title":"Русская комедия"},
+                "tt103":{"checked_at":now,"title":"Русское реалити"},
+                "tt104":{"checked_at":now,"title":null}
+            })
+            .to_string(),
+        )
+        .unwrap();
         set_event_converter(Box::new(SerializedHtmlEventConverter));
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -254,8 +339,8 @@ mod tests {
                 },
             );
             let initial = dom.rebuild_to_vec().edits;
-            assert!(contains_text(&initial, "Фильмы по жанрам"));
-            assert!(contains_text(&initial, "Сериалы по жанрам"));
+            assert!(contains_text(&initial, "Movies by genre"));
+            assert!(contains_text(&initial, "Series by genre"));
             assert!(!contains_text(&initial, "Action fixture"));
             assert!(!contains_text(&initial, "Comedy fixture"));
             assert!(!contains_text(&initial, "Reality fixture"));
@@ -289,12 +374,12 @@ mod tests {
             // Switch independently, retaining the already rendered other shelf.
             click(&dom, comedy);
             click(&dom, reality);
-            let loaded = wait_titles(&mut dom, &["Comedy fixture", "Reality fixture"]).await;
+            let loaded = wait_titles(&mut dom, &["Русская комедия", "Русское реалити"]).await;
             assert!(!contains_text(&loaded, "Action fixture"));
             // Switching back reuses the already persisted fixture cache.
             click(&dom, action);
             let loaded = wait_titles(&mut dom, &["Action fixture"]).await;
-            assert!(!contains_text(&loaded, "Comedy fixture"));
+            assert!(!contains_text(&loaded, "Русская комедия"));
         });
     }
 }
