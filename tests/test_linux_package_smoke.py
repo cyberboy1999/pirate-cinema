@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -81,6 +82,7 @@ with trace.open("a") as out:
 '''
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux package orchestration requires native Linux")
 class LinuxPackageSmokeTest(unittest.TestCase):
     def test_refuses_local_host_before_install_or_launch(self):
         env = dict(os.environ, GITHUB_ACTIONS="false", RUNNER_ENVIRONMENT="self-hosted")
