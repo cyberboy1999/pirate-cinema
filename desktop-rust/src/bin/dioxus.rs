@@ -3289,15 +3289,15 @@ fn sync_library_metadata(
 }
 
 fn metadata_queries(stored_title: Option<&str>, torrent_title: &str) -> Vec<String> {
-    let mut titles = stored_title
+    let mut seen = std::collections::HashSet::new();
+    stored_title
         .into_iter()
         .chain(std::iter::once(torrent_title))
         .map(str::trim)
         .filter(|title| !title.is_empty())
         .flat_map(metadata::title_candidates)
-        .collect::<Vec<_>>();
-    titles.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
-    titles
+        .filter(|title| seen.insert(title.to_lowercase()))
+        .collect()
 }
 
 fn missing_metadata_torrents(cards: &[LibraryCard]) -> Vec<Torrent> {
@@ -3501,6 +3501,18 @@ mod tests {
             ["Сёгун", "Shogun"]
         );
         assert_eq!(metadata_queries(Some("  "), "Тачки"), ["Тачки"]);
+    }
+
+    #[test]
+    fn refresh_deduplicates_nonadjacent_bilingual_titles_in_first_seen_order() {
+        assert_eq!(
+            metadata_queries(Some("Сёгун / Shogun"), "СЁГУН / shogun.2024.S01.1080p"),
+            ["Shogun", "Сёгун"]
+        );
+        assert_eq!(
+            metadata_queries(Some("Сёгун / Shogun"), "Другая запись / SHOGUN"),
+            ["Shogun", "Сёгун", "Другая запись"]
+        );
     }
 
     #[test]
