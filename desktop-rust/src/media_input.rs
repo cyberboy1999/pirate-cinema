@@ -65,6 +65,16 @@ mod tests {
         command.env("http_proxy", "http://127.0.0.1:9");
         append(&mut command, &source);
         let envs = command.get_envs().collect::<Vec<_>>();
+        // Windows environment keys are case-insensitive; Command stores one
+        // entry for each pair of aliases. Unix must retain both exact names.
+        let key_matches = |key: &std::ffi::OsStr, name: &str| {
+            if cfg!(windows) {
+                key.to_str()
+                    .is_some_and(|key| key.eq_ignore_ascii_case(name))
+            } else {
+                key == name
+            }
+        };
         for name in [
             "http_proxy",
             "HTTP_PROXY",
@@ -73,9 +83,20 @@ mod tests {
             "all_proxy",
             "ALL_PROXY",
         ] {
-            assert!(envs
-                .iter()
-                .any(|(key, value)| *key == name && value.is_none()));
+            assert!(
+                envs.iter()
+                    .any(|(key, value)| key_matches(key, name) && value.is_none()),
+                "{name} must be removed"
+            );
+        }
+        for name in ["no_proxy", "NO_PROXY"] {
+            assert!(
+                envs.iter().any(|(key, value)| {
+                    key_matches(key, name)
+                        && *value == Some(std::ffi::OsStr::new("127.0.0.1,localhost,::1"))
+                }),
+                "{name} must exempt loopback"
+            );
         }
         let args = command.get_args().collect::<Vec<_>>();
         assert!(args.windows(2).any(|p| p == ["-reconnect", "1"]));
