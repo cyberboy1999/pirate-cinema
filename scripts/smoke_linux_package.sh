@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Run inside the disposable Arch CI container, with an isolated X11 window manager.
+# Run exact packaged Linux applications on a disposable hosted CI runner with X11.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || { echo "CI-only smoke test" >&2; exit 1; }
-image="$(realpath "${1:?pass an exact AppImage}")"
-python3 - "$image" <<'PYTHON'
+package_mode="${1:?pass appimage or flatpak}"
+package="$(realpath "${2:?pass the exact packaged artifact}")"
+case "$package_mode" in
+  appimage) [[ "$package" == *.AppImage ]] ;;
+  flatpak) [[ "$package" == *.flatpak ]] ;;
+  *) echo "Unknown package type: $package_mode" >&2; exit 1 ;;
+esac
+python3 - "$package" <<'PYTHON'
 import hashlib,json,os,sys
 from pathlib import Path
 p=Path(sys.argv[1])
@@ -11,9 +17,24 @@ record=json.loads((p.parent/'provenance.json').read_text())
 with p.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
 assert record['name']==p.name and record['source']==os.environ['GITHUB_SHA'] and record['sha256']==digest
 PYTHON
-profile="$(mktemp -d "${RUNNER_TEMP:-/tmp}/pirate-cinema-appimage-XXXXXXXX")"
-export PIRATE_CINEMA_DATA_DIR="$profile/profile" XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache" XDG_CONFIG_HOME="$profile/config"
-mkdir -p "$PIRATE_CINEMA_DATA_DIR" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
+if [[ "$package_mode" == flatpak ]]; then
+  app=io.github.cyberboy1999.PirateCinema
+  # The workflow has just installed this hash-verified bundle. Use only its own
+  # per-app data directory, which the sandbox already permits; no extra mounts.
+  flatpak --user info --show-commit "$app" >/dev/null
+  runtime="$(flatpak --user info --show-commit runtime/org.gnome.Platform/x86_64/51)"
+  expected="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["runtime"])' "$(dirname "$package")/provenance.json")"
+  [[ "$runtime" == "$expected" ]]
+  mkdir -p "$HOME/.var/app/$app/data"
+  profile="$(mktemp -d "$HOME/.var/app/$app/data/pirate-cinema-ci-XXXXXXXX")"
+else
+  profile="$(mktemp -d "${RUNNER_TEMP:-/tmp}/pirate-cinema-appimage-XXXXXXXX")"
+  export XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache" XDG_CONFIG_HOME="$profile/config"
+  mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
+  chmod 755 "$package"
+fi
+export PIRATE_CINEMA_DATA_DIR="$profile/profile"
+mkdir -p "$PIRATE_CINEMA_DATA_DIR"
 printf '%s' '{"onboarding_complete":true,"close_to_tray":false,"language":"en"}' > "$PIRATE_CINEMA_DATA_DIR/settings.json"
 export PIRATE_CINEMA_SMOKE_TRACE="$profile/lifecycle.log"
 touch "$PIRATE_CINEMA_SMOKE_TRACE"
@@ -25,7 +46,8 @@ print_diagnostics() {
   echo '--- current windows ---'
   wmctrl -lp || true
 }
-# AppImage uses the host FFmpeg; verify the precise decode/seek dependencies with owned synthetic media.
+# Generate only owned synthetic media using the host FFmpeg. The actual GUI below
+# must decode it inside the chosen installed package.
 ffmpeg -hide_banner -loglevel error -xerror -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 40 -c:v libx264 -preset ultrafast -g 48 -pix_fmt yuv420p -c:a aac -movflags +faststart -y "$profile/owned-fixture.mp4"
 ffmpeg -hide_banner -loglevel error -xerror -ss 1 -i "$profile/owned-fixture.mp4" -map 0:v:0 -map 0:a:0 -f null -
 # Start only the private loopback tracker and seed the isolated profile.
@@ -47,12 +69,25 @@ done
 [[ -f "$PIRATE_CINEMA_DATA_DIR/owned-fixture.ready" ]]
 for _ in $(seq 1 30); do wmctrl -m >/dev/null 2>&1 && break; sleep .2; done
 wmctrl -m >/dev/null
-chmod 755 "$image"
+launch_package() {
+  if [[ "$package_mode" == flatpak ]]; then
+    # Explicitly forward only static test settings; keep the installed command and
+    # its packaging/runtime permissions unchanged.
+    exec flatpak run --user \
+      --env=GITHUB_ACTIONS=true --env=RUNNER_ENVIRONMENT=github-hosted \
+      --env="PIRATE_CINEMA_DATA_DIR=$PIRATE_CINEMA_DATA_DIR" \
+      --env="PIRATE_CINEMA_SMOKE_TRACE=$PIRATE_CINEMA_SMOKE_TRACE" \
+      --env="PIRATE_CINEMA_SMOKE_PLAYBACK=$PIRATE_CINEMA_SMOKE_PLAYBACK" \
+      --env="PIRATE_CINEMA_SMOKE_RESUME=${PIRATE_CINEMA_SMOKE_RESUME:-}" "$app"
+  else
+    exec "$package" --appimage-extract-and-run
+  fi
+}
 run_playback() {
   local mode="$1" win='' marker
   export PIRATE_CINEMA_SMOKE_PLAYBACK="$mode"
   : >"$PIRATE_CINEMA_SMOKE_TRACE"
-  "$image" --appimage-extract-and-run >"$profile/app.log" 2>&1 & app_pid=$!
+  launch_package >"$profile/app.log" 2>&1 & app_pid=$!
   for _ in $(seq 1 160); do
     kill -0 "$app_pid" 2>/dev/null || { print_diagnostics; exit 1; }
     ! grep -qx playback_failed "$PIRATE_CINEMA_SMOKE_TRACE" || { print_diagnostics; exit 1; }
@@ -83,4 +118,4 @@ PIRATE_CINEMA_SMOKE_RESUME="$(python3 -B "$seed_script" verify "$PIRATE_CINEMA_D
 export PIRATE_CINEMA_SMOKE_RESUME
 run_playback resume
 python3 -B "$seed_script" verify "$PIRATE_CINEMA_DATA_DIR" resume
-echo 'PASS: accepted AppImage; actual owned media playback, backward seek, persisted resume and normal close.'
+echo "PASS: accepted $package_mode package; actual owned media playback, backward seek, persisted resume and normal close."

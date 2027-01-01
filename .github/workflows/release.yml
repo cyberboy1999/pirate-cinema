@@ -50,6 +50,8 @@ jobs:
       - run: python3 -m unittest discover -s tests -p test_publish_verified.py
       - run: python3 -m unittest discover -s tests -p test_sanitize_webkit_log.py
       - run: python3 -m unittest discover -s tests -p test_smoke_owned_fixture.py
+      - run: python3 -m unittest discover -s tests -p test_smoke_upgrade_profile.py
+      - run: python3 -m unittest discover -s tests -p test_linux_package_smoke.py
 
   windows-ffmpeg:
     if: github.event_name != 'workflow_dispatch' || (!inputs.flatpak_only && !inputs.publish_verified)
@@ -131,7 +133,10 @@ jobs:
         shell: pwsh
         run: |
           $version=(Select-String desktop-rust/Cargo.toml -Pattern '^version = "(.+)"$').Matches.Groups[1].Value
-          ./scripts/smoke_windows_package.ps1 -Installer "Pirate-Cinema-Setup-$version-win-x64.exe" -ExpectedVersion $version
+          $previous = Join-Path $env:RUNNER_TEMP 'Pirate-Cinema-Setup-1.0.3-win-x64.exe'
+          curl.exe -fL --retry 3 'https://github.com/cyberboy1999/pirate-cinema/releases/download/v1.0.3/Pirate-Cinema-Setup-1.0.3-win-x64.exe' -o $previous
+          if ($LASTEXITCODE -ne 0) { throw 'Published v1.0.3 download failed' }
+          ./scripts/smoke_windows_package.ps1 -Installer "Pirate-Cinema-Setup-$version-win-x64.exe" -ExpectedVersion $version -PreviousInstaller $previous
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-release
@@ -202,7 +207,7 @@ jobs:
       - name: Install packaging tools and SDK
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder desktop-file-utils appstream
+          sudo apt-get install -y flatpak flatpak-builder desktop-file-utils appstream ffmpeg xvfb xauth openbox wmctrl dbus-x11
           flatpak --user remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak --user install -y --noninteractive flathub org.gnome.Platform//51 org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.rust-stable//26.08
       - name: Validate metadata and build Flatpak
@@ -228,6 +233,11 @@ jobs:
           test "$runtime" = "$expected"
           flatpak run --user --command=pirate-cinema-gst-check "$app"
           flatpak run --user --command=pirate-cinema-gst-smoke "$app"
+      - name: Test actual playback in the installed Flatpak GUI
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop-rust/Cargo.toml | head -1)
+          timeout 390s dbus-run-session -- xvfb-run -a bash scripts/smoke_linux_package.sh flatpak "$RUNNER_TEMP/flatpak/Pirate-Cinema-$version-x86_64.flatpak"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: flatpak-release
@@ -260,7 +270,7 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 124
-          timeout 390s dbus-run-session -- xvfb-run -a bash scripts/smoke_appimage.sh release-linux/Pirate-Cinema-*-x86_64.AppImage
+          timeout 390s dbus-run-session -- xvfb-run -a bash scripts/smoke_linux_package.sh appimage release-linux/Pirate-Cinema-*-x86_64.AppImage
 
   publish-accepted:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_verified
