@@ -1,12 +1,12 @@
 {
-  "commit": null,
-  "evidence": null,
-  "windows_evidence": null,
-  "appimage_evidence": null,
-  "candidate_tree_sha256": null,
-  "source": null,
-  "run_id": null,
-  "windows_sha256": null,
-  "appimage_sha256": null,
-  "flatpak_sha256": null
+  "commit": "a0d0760e8e54514a556cb08dba2926c2d60f156dc831828f8a0a895daf3f1907",
+  "evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53153973508/job/164599508368 : exact Flatpak runtime, accepted Flatpak package, owned media playback, backward seek, persisted resume, normal close; all required jobs passed.",
+  "windows_evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53153973508/job/164602876093 : exact NSIS installation, bundled FFmpeg, owned playback/seek/resume/close, in-place 1.0.3 upgrade preserving settings/library/favorite, all 11 genres GUI markers, seven metadata routes and exactly 80 unique localized IDs; 128 Rust tests passed. Local live QA 133/135 Russian labels (two original fallbacks).",
+  "appimage_evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53153973508/job/164603255162 : exact accepted AppImage and Arch smoke, owned media playback, backward seek, persisted resume, normal close; Linux job 164599508326 passed 139 Rust tests and Clippy.",
+  "candidate_tree_sha256": "89ac4849d2e5553e5bb95b69449f02b2af511c12090dfcb3648a8e65e39c69ff",
+  "source": "61d220fe9638dd4dcb1f832b0f053f2e54a491e8",
+  "run_id": 53153973508,
+  "windows_sha256": "ae3ab5fc56ef1aeaaea116f9a7c2c7e3884c12d4e9e078447d1b252582e37f1b",
+  "appimage_sha256": "216ac8398b13d4383e0a3374d552c799d30afee32f0416db57db89c3571bccb1",
+  "flatpak_sha256": "0ac576a890b10ab6b826e457a84ff7a8a1183546fb3aecd2ba3a6b5f037f1b77"
 }
