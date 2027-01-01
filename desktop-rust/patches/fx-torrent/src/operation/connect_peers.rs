@@ -118,7 +118,10 @@ impl ConnectPeersOperation {
             return;
         }
 
-        self.create_webseed_urls(context);
+        // Disabled webseeds must not perform DNS lookups during peer startup.
+        if self.webseeds_enabled {
+            self.create_webseed_urls(context);
+        }
         self.holepunch_supported = context.is_extension_enabled(HolepunchExtension::NAME);
         self.initialized = true;
     }
@@ -740,6 +743,30 @@ mod tests {
 
     mod webseed_url {
         use super::*;
+
+        #[tokio::test]
+        async fn disabled_webseeds_do_not_resolve_or_cache_urls() {
+            // A synthetic localhost URI requires no external DNS or media.
+            let temp_dir = tempdir().unwrap();
+            let uri = "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&dn=owned-fixture&ws=http%3A%2F%2F127.0.0.1%3A9%2Fowned";
+            let (context, _) = torrent_context!(
+                uri,
+                temp_dir.path().to_str().unwrap(),
+                TorrentFlags::none(),
+                TorrentConfig::builder().build(),
+                vec![],
+                vec![],
+                None
+            );
+            let mut disabled = ConnectPeersOperation::new(false);
+            disabled.initialize(&context).await;
+            assert!(disabled.initialized);
+            assert!(disabled.webseeds.is_empty());
+
+            let mut enabled = ConnectPeersOperation::new(true);
+            enabled.initialize(&context).await;
+            assert_eq!(enabled.webseeds.len(), 1);
+        }
 
         #[tokio::test]
         async fn test_create_webseed_urls() {
