@@ -1,12 +1,12 @@
 {
   "commit": "a0d0760e8e54514a556cb08dba2926c2d60f156dc831828f8a0a895daf3f1907",
-  "evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53153973508/job/164599508368 : exact Flatpak runtime, accepted Flatpak package, owned media playback, backward seek, persisted resume, normal close; all required jobs passed.",
-  "windows_evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53153973508/job/164602876093 : exact NSIS installation, bundled FFmpeg, owned playback/seek/resume/close, in-place 1.0.3 upgrade preserving settings/library/favorite, all 11 genres GUI markers, seven metadata routes and exactly 80 unique localized IDs; 128 Rust tests passed. Local live QA 133/135 Russian labels (two original fallbacks).",
-  "appimage_evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53153973508/job/164603255162 : exact accepted AppImage and Arch smoke, owned media playback, backward seek, persisted resume, normal close; Linux job 164599508326 passed 139 Rust tests and Clippy.",
-  "candidate_tree_sha256": "89ac4849d2e5553e5bb95b69449f02b2af511c12090dfcb3648a8e65e39c69ff",
-  "source": "61d220fe9638dd4dcb1f832b0f053f2e54a491e8",
-  "run_id": 53153973508,
-  "windows_sha256": "ae3ab5fc56ef1aeaaea116f9a7c2c7e3884c12d4e9e078447d1b252582e37f1b",
-  "appimage_sha256": "216ac8398b13d4383e0a3374d552c799d30afee32f0416db57db89c3571bccb1",
-  "flatpak_sha256": "0ac576a890b10ab6b826e457a84ff7a8a1183546fb3aecd2ba3a6b5f037f1b77"
+  "evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53216377250/job/164796860783 : exact accepted Flatpak runtime, installed owned-media seek and resume; all required CI jobs passed.",
+  "windows_evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53216377250/job/164798990187 : exact NSIS package, upgrade from 1.0.4, GUI and playback smoke; additional real Windows isolated strict SOCKS DHT refusal magnet fallback metadata and 336 peer piece requests via the same SOCKS endpoint, backward seek and restart resume (6/40s, 2 launches), trackerless actionable error, zero direct tracker/peer trap traffic.",
+  "appimage_evidence": "https://github.com/cyberboy1999/pirate-cinema/actions/runs/53216377250/job/164800667608 : exact AppImage Arch smoke and owned playback seek/resume; Linux job 164796860864 passed.",
+  "candidate_tree_sha256": "60d5475317563ad2f7c5a38d507ab2cea72bbd746ba96fa125d6532aa3aae234",
+  "source": "e6ba3c109d34a7db5060a9d4069515e60d5d0f44",
+  "run_id": 53216377250,
+  "windows_sha256": "d5144ab7395992c538d8a1b9b293b9d20e1481f2e05609822566ec283a9315d1",
+  "appimage_sha256": "d6ac046774914536eccf45fda3458411c1fd1b4d7a0dd5d41e18851633ffc836",
+  "flatpak_sha256": "2fa6954ef1aab12a5554380984e137d735f8e107c75fefd5321f68a7d0316a51"
 }
